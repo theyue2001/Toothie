@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>TRI-KI 角色狀態檢視（開發用）</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      html, body { margin: 0; background: #fffdec; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <!-- Development only: every hero in every state, to tune src/data/art.ts by eye.
+         Options: ?dirt=0..4 &food=1 &lying=1 &zoom=2 &bg=b5b0bd -->
+    <div id="g"></div>
+    <script type="module" src="/src/dev/gallery.ts"></script>
+  </body>
+</html>

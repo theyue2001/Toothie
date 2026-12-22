@@ -1,0 +1,97 @@
+{
+  "_comment": "Which vector shapes (by drawing index, as printed by tools/art_dump.py and tools/art_label.py) make up each exported asset. Indexes refer to the client's original files in source-assets/client/. Re-run tools/extract_art.py after editing.",
+  "characters": {
+    "pdf": "source-assets/client/characters.pdf",
+    "whole": [
+      { "id": "c01", "label": "沾到東西的牙齒", "range": [54, 63] },
+      { "id": "c02", "label": "圓圓的牙齒", "range": [64, 74] },
+      { "id": "c03", "label": "磨損的牙齒", "range": [75, 87] },
+      { "id": "c04", "label": "頭頂蛀掉的小牙", "range": [88, 95] },
+      { "id": "c05", "label": "植牙", "range": [96, 111] },
+      { "id": "c06", "label": "酷酷的臼齒", "range": [112, 123] },
+      { "id": "c07", "label": "大眼睛的牙齒", "range": [124, 134] },
+      { "id": "c08", "label": "露齒笑的臼齒", "range": [135, 145] },
+      { "id": "c09", "label": "吐舌頭的牙齒", "range": [146, 155] },
+      { "id": "c10", "label": "有裂痕的牙齒", "range": [156, 169] },
+      { "id": "c11", "label": "生氣的牙齒", "range": [170, 175] },
+      { "id": "c12", "label": "缺角的牙齒", "range": [176, 181] },
+      { "id": "c13", "label": "拿糖果的牙齒", "range": [182, 192] },
+      { "id": "c14", "label": "亮晶晶的牙齒", "range": [193, 202], "body": [195] },
+      { "id": "c15", "label": "有蛀洞的牙齒", "range": [203, 216] },
+      { "id": "c16", "label": "刷牙中的大牙", "range": [217, 233], "body": [218] },
+      { "id": "c17", "label": "貼繃帶的牙齒", "range": [234, 244] },
+      { "id": "c18", "label": "蛀牙的牙齒", "range": [245, 255] },
+      { "id": "c19", "label": "大笑的牙齒", "range": [256, 273] }
+    ],
+    "heroes": [
+      {
+        "id": "heart",
+        "source": "c02",
+        "body_bbox_of": [64],
+        "parts": {
+          "body": [64, 65, 66, 74],
+          "eyes": [67, 68],
+          "brow": [72],
+          "nose": [73],
+          "cheeks": [69, 70],
+          "mouth": [71]
+        },
+        "eye_left": [68],
+        "eye_right": [67],
+        "mouth_of": [71]
+      },
+      {
+        "id": "molar",
+        "source": "c08",
+        "body_bbox_of": [135],
+        "parts": {
+          "body": [135, 136],
+          "eyes": [138, 141],
+          "cheeks": [139, 140],
+          "mouth": [137, 142, 143, 144, 145]
+        },
+        "eye_left": [138],
+        "eye_right": [141],
+        "mouth_of": [137]
+      },
+      {
+        "id": "bigeye",
+        "source": "c07",
+        "body_bbox_of": [124],
+        "parts": {
+          "body": [124, 125],
+          "eyes": [126, 127, 130, 131, 132, 133],
+          "nose": [129],
+          "mouth": [128, 134]
+        },
+        "eye_left": [127],
+        "eye_right": [126],
+        "mouth_of": [128]
+      }
+    ],
+    "fx": [
+      { "id": "sparkle_orange", "shapes": [193] },
+      { "id": "sparkle_orange_small", "shapes": [194] },
+      { "id": "bubble", "shapes": [219, 223] },
+      { "id": "bubble_small", "shapes": [220, 224] },
+      { "id": "burst", "shapes": [233] },
+      { "id": "bandage", "shapes": [236, 241, 242, 243] },
+      { "id": "gum", "shapes": [217] }
+    ]
+  },
+  "brand": {
+    "pdf": "source-assets/client/brand_elements.pdf",
+    "fx": [
+      { "id": "floss_pick", "shapes": [73, 77, 78] },
+      { "id": "toothpaste", "range": [104, 125] },
+      { "id": "sparkle_blue", "shapes": [136] },
+      { "id": "sparkle_blue_small", "shapes": [137] },
+      { "id": "star_orange", "shapes": [179] },
+      { "id": "slogan", "range": [79, 94] }
+    ]
+  },
+  "logo": {
+    "pdf": "source-assets/client/logo.pdf",
+    "fx": [{ "id": "logo", "range": [0, 11] }]
+  }
+}

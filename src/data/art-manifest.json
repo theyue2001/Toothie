@@ -1,0 +1,339 @@
+{
+ "_generated_by": "tools/extract_art.py",
+ "canonH": 200.0,
+ "chars": {
+  "c01": {
+   "label": "沾到東西的牙齒",
+   "file": "assets/client/chars/c01.svg",
+   "w": 234.1,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c02": {
+   "label": "圓圓的牙齒",
+   "file": "assets/client/chars/c02.svg",
+   "w": 194.63,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c03": {
+   "label": "磨損的牙齒",
+   "file": "assets/client/chars/c03.svg",
+   "w": 204.26,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c04": {
+   "label": "頭頂蛀掉的小牙",
+   "file": "assets/client/chars/c04.svg",
+   "w": 193.23,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c05": {
+   "label": "植牙",
+   "file": "assets/client/chars/c05.svg",
+   "w": 174.79,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c06": {
+   "label": "酷酷的臼齒",
+   "file": "assets/client/chars/c06.svg",
+   "w": 231.55,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c07": {
+   "label": "大眼睛的牙齒",
+   "file": "assets/client/chars/c07.svg",
+   "w": 237.72,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c08": {
+   "label": "露齒笑的臼齒",
+   "file": "assets/client/chars/c08.svg",
+   "w": 219.8,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c09": {
+   "label": "吐舌頭的牙齒",
+   "file": "assets/client/chars/c09.svg",
+   "w": 226.89,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c10": {
+   "label": "有裂痕的牙齒",
+   "file": "assets/client/chars/c10.svg",
+   "w": 222.99,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c11": {
+   "label": "生氣的牙齒",
+   "file": "assets/client/chars/c11.svg",
+   "w": 164.19,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c12": {
+   "label": "缺角的牙齒",
+   "file": "assets/client/chars/c12.svg",
+   "w": 177.11,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c13": {
+   "label": "拿糖果的牙齒",
+   "file": "assets/client/chars/c13.svg",
+   "w": 262.84,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c14": {
+   "label": "亮晶晶的牙齒",
+   "file": "assets/client/chars/c14.svg",
+   "w": 369.0,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c15": {
+   "label": "有蛀洞的牙齒",
+   "file": "assets/client/chars/c15.svg",
+   "w": 238.38,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c16": {
+   "label": "刷牙中的大牙",
+   "file": "assets/client/chars/c16.svg",
+   "w": 321.56,
+   "h": 275.93,
+   "ox": 0.5,
+   "oy": 0.8018
+  },
+  "c17": {
+   "label": "貼繃帶的牙齒",
+   "file": "assets/client/chars/c17.svg",
+   "w": 266.97,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c18": {
+   "label": "蛀牙的牙齒",
+   "file": "assets/client/chars/c18.svg",
+   "w": 290.65,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  },
+  "c19": {
+   "label": "大笑的牙齒",
+   "file": "assets/client/chars/c19.svg",
+   "w": 233.84,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464
+  }
+ },
+ "heroes": {
+  "heart": {
+   "source": "c02",
+   "files": {
+    "body": "assets/client/heroes/heart_body.svg",
+    "eyes": "assets/client/heroes/heart_eyes.svg",
+    "brow": "assets/client/heroes/heart_brow.svg",
+    "nose": "assets/client/heroes/heart_nose.svg",
+    "cheeks": "assets/client/heroes/heart_cheeks.svg",
+    "mouth": "assets/client/heroes/heart_mouth.svg"
+   },
+   "w": 194.63,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464,
+   "bodyW": 170.63,
+   "bodyH": 200.0,
+   "eyeL": [
+    -7.14,
+    -130.57
+   ],
+   "eyeR": [
+    25.05,
+    -129.03
+   ],
+   "eyeSize": [
+    19.89,
+    17.77
+   ],
+   "mouth": [
+    5.59,
+    -100.48
+   ],
+   "mouthSize": [
+    30.15,
+    7.61
+   ]
+  },
+  "molar": {
+   "source": "c08",
+   "files": {
+    "body": "assets/client/heroes/molar_body.svg",
+    "eyes": "assets/client/heroes/molar_eyes.svg",
+    "cheeks": "assets/client/heroes/molar_cheeks.svg",
+    "mouth": "assets/client/heroes/molar_mouth.svg"
+   },
+   "w": 219.8,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464,
+   "bodyW": 195.8,
+   "bodyH": 200.0,
+   "eyeL": [
+    -8.58,
+    -148.19
+   ],
+   "eyeR": [
+    17.03,
+    -150.21
+   ],
+   "eyeSize": [
+    14.77,
+    14.24
+   ],
+   "mouth": [
+    4.55,
+    -112.66
+   ],
+   "mouthSize": [
+    84.63,
+    49.04
+   ]
+  },
+  "bigeye": {
+   "source": "c07",
+   "files": {
+    "body": "assets/client/heroes/bigeye_body.svg",
+    "eyes": "assets/client/heroes/bigeye_eyes.svg",
+    "nose": "assets/client/heroes/bigeye_nose.svg",
+    "mouth": "assets/client/heroes/bigeye_mouth.svg"
+   },
+   "w": 237.72,
+   "h": 224.0,
+   "ox": 0.5,
+   "oy": 0.9464,
+   "bodyW": 213.72,
+   "bodyH": 200.0,
+   "eyeL": [
+    -32.87,
+    -129.82
+   ],
+   "eyeR": [
+    15.65,
+    -134.3
+   ],
+   "eyeSize": [
+    46.73,
+    62.48
+   ],
+   "mouth": [
+    -6.94,
+    -90.66
+   ],
+   "mouthSize": [
+    27.23,
+    27.71
+   ]
+  }
+ },
+ "fx": {
+  "sparkle_orange": {
+   "file": "assets/client/fx/sparkle_orange.svg",
+   "w": 101.07,
+   "h": 108.0
+  },
+  "sparkle_orange_small": {
+   "file": "assets/client/fx/sparkle_orange_small.svg",
+   "w": 108.0,
+   "h": 107.14
+  },
+  "bubble": {
+   "file": "assets/client/fx/bubble.svg",
+   "w": 108.0,
+   "h": 92.53
+  },
+  "bubble_small": {
+   "file": "assets/client/fx/bubble_small.svg",
+   "w": 108.0,
+   "h": 100.85
+  },
+  "burst": {
+   "file": "assets/client/fx/burst.svg",
+   "w": 108.0,
+   "h": 95.7
+  },
+  "bandage": {
+   "file": "assets/client/fx/bandage.svg",
+   "w": 92.53,
+   "h": 108.0
+  },
+  "gum": {
+   "file": "assets/client/fx/gum.svg",
+   "w": 108.0,
+   "h": 49.25
+  },
+  "floss_pick": {
+   "file": "assets/client/fx/floss_pick.svg",
+   "w": 105.01,
+   "h": 108.0
+  },
+  "toothpaste": {
+   "file": "assets/client/fx/toothpaste.svg",
+   "w": 83.36,
+   "h": 108.0
+  },
+  "sparkle_blue": {
+   "file": "assets/client/fx/sparkle_blue.svg",
+   "w": 108.0,
+   "h": 98.63
+  },
+  "sparkle_blue_small": {
+   "file": "assets/client/fx/sparkle_blue_small.svg",
+   "w": 107.33,
+   "h": 108.0
+  },
+  "star_orange": {
+   "file": "assets/client/fx/star_orange.svg",
+   "w": 108.0,
+   "h": 103.49
+  },
+  "slogan": {
+   "file": "assets/client/fx/slogan.svg",
+   "w": 108.0,
+   "h": 39.18
+  },
+  "logo": {
+   "file": "assets/client/fx/logo.svg",
+   "w": 108.0,
+   "h": 31.14
+  }
+ }
+}

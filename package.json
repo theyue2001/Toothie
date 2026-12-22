@@ -1,0 +1,26 @@
+{
+  "name": "triki-tooth-diary",
+  "private": true,
+  "version": "0.1.0",
+  "description": "TRI-KI｜牙齒居民生活日記 — 2D 放置型牙齒養成網頁遊戲（MVP）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "art": ".tools/venv/bin/python -I tools/extract_art.py && .tools/venv/bin/python -I tools/make_temp_art.py",
+    "font": ".tools/venv/bin/python -I tools/subset_font.py"
+  },
+  "dependencies": {
+    "phaser": "4.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

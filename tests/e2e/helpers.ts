@@ -54,10 +54,27 @@ export function game<R, A = null>(page: Page, fn: (t: Triki, arg: A) => R | Prom
   return page.evaluate(`(${fn.toString()})(window.__triki, ${JSON.stringify(arg ?? null)})`) as Promise<R>;
 }
 
-/** Let the game run for `ms` of its own time, then let CSS animations settle. */
+/**
+ * Let the game run for `ms` of its own time, then let CSS animations settle.
+ *
+ * CSS animations and transitions follow real time, not the fake clock. The wait
+ * of `settle` milliseconds is enough on a fast computer; on a slow one (CI draws
+ * in software) an animation can still be half way, so after that wait this also
+ * waits until every animation that has an end has finished.
+ */
 export async function run(page: Page, ms: number, settle = 300): Promise<void> {
   await page.clock.runFor(ms);
-  if (settle > 0) await page.waitForTimeout(settle);
+  if (settle > 0) {
+    await page.waitForTimeout(settle);
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
+  }
 }
 
 export interface StartOptions {

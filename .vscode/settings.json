@@ -1,0 +1,8 @@
+{
+  // Node.js for this project lives in .tools/node (it is not installed
+  // system-wide on the development machine). This puts it on the PATH of
+  // VS Code's built-in terminal, so `npm run dev` works there directly.
+  "terminal.integrated.env.osx": {
+    "PATH": "${workspaceFolder}/.tools/node/bin:${env:PATH}"
+  }
+}

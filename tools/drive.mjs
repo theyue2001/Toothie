@@ -1,8 +1,14 @@
-// Drive the game through several steps in the installed Chrome and save
-// screenshots along the way. For manual checks while developing; the
-// repeatable tests live in tests/e2e.
+// Drive the game through several steps in a browser and save screenshots
+// along the way. For manual checks while developing; the repeatable tests
+// live in tests/e2e.
 //
 // usage: node tools/drive.mjs <scenario.mjs> [--w=390] [--h=844] [--dpr=2] [--out=dir] [--base=url]
+//                             [--browser=chrome|webkit] [--mobile]
+//
+//   --browser=chrome   the Google Chrome installed on this machine (the default)
+//   --browser=webkit   Playwright's WebKit, the engine behind Safari
+//                      (download it once with `npx playwright install webkit`)
+//   --mobile           behave like a phone browser: the page's viewport meta tag is used
 //
 // The scenario file exports `default async function (t)` where t has:
 //   t.page                 the Playwright page
@@ -13,7 +19,7 @@
 //   t.drag(points, ms)     drag through stage points
 //   t.game(fn, arg)        run fn(window.__triki, arg) in the page
 //   t.log(...)
-import { chromium } from '@playwright/test';
+import { chromium, webkit } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,18 +33,19 @@ const flags = Object.fromEntries(
 );
 const scenarioPath = args.find((a) => !a.startsWith('--'));
 if (!scenarioPath) {
-  console.error('usage: node tools/drive.mjs <scenario.mjs> [--w=390] [--h=844] [--out=dir]');
+  console.error('usage: node tools/drive.mjs <scenario.mjs> [--w=390] [--h=844] [--out=dir] [--browser=chrome|webkit] [--mobile]');
   process.exit(2);
 }
 const outDir = resolve(flags.out ?? '.tools/work/shots');
 mkdirSync(outDir, { recursive: true });
 const base = flags.base ?? 'http://127.0.0.1:5173';
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = flags.browser === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome' });
 const context = await browser.newContext({
   viewport: { width: Number(flags.w ?? 390), height: Number(flags.h ?? 844) },
   deviceScaleFactor: Number(flags.dpr ?? 2),
   hasTouch: true,
+  isMobile: flags.mobile === 'true',
   locale: 'zh-TW',
   timezoneId: 'Asia/Taipei',
 });
@@ -50,7 +57,9 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}\n${e.stack ?? ''}`));
 page.on('requestfailed', (r) => {
   // a reload or navigation cancels whatever was still loading: that is not a fault
-  if (r.failure()?.errorText === 'net::ERR_ABORTED') return;
+  // (Chrome reports it as net::ERR_ABORTED, WebKit as a cancelled load)
+  const why = r.failure()?.errorText ?? '';
+  if (why === 'net::ERR_ABORTED' || /cancel/i.test(why)) return;
   problems.push(`[requestfailed] ${r.url()} ${r.failure()?.errorText}`);
 });
 page.on('response', (r) => {

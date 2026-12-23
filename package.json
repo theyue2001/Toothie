@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chrome",
+    "test:e2e:webkit": "playwright test --project=webkit",
     "art": ".tools/venv/bin/python -I tools/extract_art.py && .tools/venv/bin/python -I tools/make_temp_art.py",
     "font": ".tools/venv/bin/python -I tools/subset_font.py"
   },

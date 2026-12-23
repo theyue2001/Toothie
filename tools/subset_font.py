@@ -70,7 +70,9 @@ def main() -> None:
     fetch_source()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    font = TTFont(SOURCE)
+    # recalcTimestamp=False keeps the font's own "last modified" time instead of
+    # stamping the current time, so running this again gives identical files.
+    font = TTFont(SOURCE, recalcTimestamp=False)
     cmap = font.getBestCmap()
     wanted = wanted_characters()
     have = sorted(c for c in wanted if ord(c) in cmap)
@@ -91,7 +93,7 @@ def main() -> None:
     font.flavor = "woff2"
     font.save(subset_path)
 
-    full = TTFont(SOURCE)
+    full = TTFont(SOURCE, recalcTimestamp=False)
     full.flavor = "woff2"
     full_path = OUT_DIR / "Huninn-Regular.woff2"
     full.save(full_path)

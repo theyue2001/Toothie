@@ -204,6 +204,27 @@ npm run build
 - 進度是依「網址的來源」（協定、網域、連接埠）儲存。換了網域，玩家原本的進度不會跟過去。
 - 主機若能對 `.woff2`、`.svg`、`.js`、`.css` 設定快取與壓縮，載入會更快；不設定也能正常執行。
 
+### 免費部署：Cloudflare Pages（直接上傳）
+
+這個專案是純靜態網站，Cloudflare Pages 的免費方案就夠用（沒有後端、約 4.5 MB）。以下用「直接上傳」，不必把程式碼交給 Git 服務，最符合保密需求。
+
+1. 先在專案資料夾建置：`npm run build`，會得到 `dist/`。
+2. 登入（或註冊）[Cloudflare 控制台](https://dash.cloudflare.com/)，進入 **Workers & Pages**，選 **Create application**，再選 **Pages**，然後選 **Upload assets**（直接上傳）。
+3. 輸入專案名稱，它會變成網址 `https://<專案名稱>.pages.dev/`。
+4. 把整個 `dist/` 資料夾拖進上傳區（要拖資料夾本身的內容，`index.html` 要在最上層），按 **Deploy**。
+5. 部署完成後用手機與電腦各開一次網址，確認能進入標題畫面、領養角色、刷牙。
+6. 之後要更新：重新 `npm run build`，在該專案的 **Deployments** 頁面選 **Create new deployment**，再上傳一次 `dist/`。
+
+> 控制台的按鈕名稱可能會隨 Cloudflare 改版而不同，找不到時以官方文件為準。
+
+使用前請注意：
+
+- **網址是公開的。** 知道網址的人都能看到遊戲與客戶素材。試玩階段請用不易猜的專案名稱，只給客戶；需要登入限制可另外用 Cloudflare Access（免費方案最多 50 人，要多設定一層）。
+- **不要把這個專案放到公開的 Git 儲存庫**，包括連接 Cloudflare Pages 的 Git 自動部署；要用就必須是私有儲存庫。
+- **正式網域要一次決定好。** 進度依網址來源儲存，`*.pages.dev` 換成自訂網域後，玩家的舊進度不會跟過去。
+- 免費方案的額度與商用條款可能變動，簽約前請再到 Cloudflare 官方條款頁確認。
+- 上線前先決定「設定面板裡的展示工具」與 `window.__triki` 除錯入口要不要保留（見前面兩節）。
+
 ## 存檔
 
 - 存在瀏覽器的 `localStorage`，鍵名是 `triki.save.v1`。

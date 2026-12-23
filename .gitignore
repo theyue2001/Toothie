@@ -2,11 +2,12 @@ node_modules/
 dist/
 .tools/
 test-results/
+.wrangler/
 playwright-report/
 *.log
 .DS_Store
 
-# client-provided originals are private (see handoff constraints)
+# client-provided originals and the proposal stay out of the (public) repository
 source-assets/
 .env
 .env.*

@@ -13,7 +13,8 @@
     "test:e2e": "playwright test --project=chrome",
     "test:e2e:webkit": "playwright test --project=webkit",
     "art": ".tools/venv/bin/python -I tools/extract_art.py && .tools/venv/bin/python -I tools/make_temp_art.py",
-    "font": ".tools/venv/bin/python -I tools/subset_font.py"
+    "font": ".tools/venv/bin/python -I tools/subset_font.py",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "phaser": "4.3.0"
@@ -22,6 +23,7 @@
     "@playwright/test": "1.66.1",
     "typescript": "7.1.2",
     "vite": "8.4.5",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
   }
 }

@@ -1,0 +1,16 @@
+// Cloudflare Workers deployment: a static-assets-only Worker (no Worker script).
+// `npm run build` writes the game to dist/, and `wrangler deploy` uploads it.
+// Docs: https://developers.cloudflare.com/workers/static-assets/
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Becomes the address https://triki-tooth-diary.<account>.workers.dev/
+  "name": "triki-tooth-diary",
+  // Matches the workerd runtime that ships with the pinned wrangler version.
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./dist",
+    // The game is one page with no client-side routes, so unknown paths get a
+    // plain 404 rather than the game page.
+    "not_found_handling": "none"
+  }
+}

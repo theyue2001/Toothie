@@ -8,12 +8,13 @@
 - 直式畫面，手機、平板、電腦的瀏覽器都能玩。
 - 建置後是一個靜態資料夾（約 4.5 MB），放到任何靜態主機的任何路徑都能執行。
 
-## 保密事項
+## 儲存庫與素材權利
 
-客戶的角色、小屋、Logo 等圖檔都在這個專案裡（`public/assets/client/`），屬於客戶的未公開素材。
+這個 GitHub 儲存庫是**公開的**（2026-12-23 由專案負責人決定維持公開）。因此：
 
-- **Git 儲存庫必須設為私有**，不要放到公開的儲存庫或公開的網址。
-- `source-assets/`（客戶原始檔與企劃書）已列在 `.gitignore`，不進版本控制，需要時向專案負責人索取。
+- 客戶的角色、小屋、Logo 等圖檔（`public/assets/client/`）任何人都看得到。**公開不代表授權**：這些圖檔屬於客戶所有，他人不得另作他用。儲存庫沒有附任何開源授權。
+- `source-assets/`（客戶原始檔與企劃書）仍列在 `.gitignore`，不進版本控制，需要時向專案負責人索取。
+- 金鑰一律放在 GitHub 的 Secrets，不要寫進任何檔案（見「自動測試與部署」）。
 - 不要把客戶素材上傳到不必要的第三方服務。
 
 ## 快速開始
@@ -46,6 +47,7 @@ npm run dev     # 啟動開發伺服器
 | `npm run test:e2e:webkit` | 同一套測試，改用 WebKit（Safari 的引擎）。第一次要先執行 `npx playwright install webkit`。 |
 | `npm run font` | 依照遊戲裡出現的文字重新產生網頁字型。**改過任何顯示文字後都要執行一次。** |
 | `npm run art` | 從客戶原始檔重新產生遊戲用的圖檔（需要 `source-assets/`）。 |
+| `npm run deploy` | 建置後上傳到 Cloudflare Workers。第一次要先執行 `npx wrangler login`，見「建置與部署」。 |
 
 `npm run font` 與 `npm run art` 會用到 Python，設定方式見「素材」一節。
 
@@ -92,6 +94,9 @@ tests/unit/             單元測試
 tests/e2e/              瀏覽器自動化測試
 tools/                  產生圖檔與字型的工具、手動檢查用的腳本
 source-assets/client/   客戶原始檔（不進版本控制）
+.github/workflows/      自動測試與部署（CI/CD，見「建置與部署」）
+wrangler.jsonc          Cloudflare Workers 部署設定（見「建置與部署」）
+.node-version           自動測試與部署使用的 Node.js 主版本
 ```
 
 畫面分成兩層：小屋與刷牙用 Phaser 畫在 `<canvas>` 上，其餘介面（狀態列、面板、對話框、小遊戲）是蓋在上面的網頁元素。舞台固定寬 500 個設計單位，高度隨螢幕比例在 800 到 1080 之間變化，再整體縮放到視窗大小，所以 CSS 裡的 `px` 就是設計單位。
@@ -204,26 +209,87 @@ npm run build
 - 進度是依「網址的來源」（協定、網域、連接埠）儲存。換了網域，玩家原本的進度不會跟過去。
 - 主機若能對 `.woff2`、`.svg`、`.js`、`.css` 設定快取與壓縮，載入會更快；不設定也能正常執行。
 
-### 免費部署：Cloudflare Pages（直接上傳）
+### 免費部署：Cloudflare Workers（靜態資源）
 
-這個專案是純靜態網站，Cloudflare Pages 的免費方案就夠用（沒有後端、約 4.5 MB）。以下用「直接上傳」，不必把程式碼交給 Git 服務，最符合保密需求。
+正式部署用 Cloudflare Workers 的「靜態資源」功能，這是 Cloudflare 目前建議新專案使用的方式（[說明](https://developers.cloudflare.com/workers/static-assets/)）。遊戲沒有後端，所以這個 Worker 只有靜態檔案、沒有程式。設定在專案根目錄的 `wrangler.jsonc`：
 
-1. 先在專案資料夾建置：`npm run build`，會得到 `dist/`。
-2. 登入（或註冊）[Cloudflare 控制台](https://dash.cloudflare.com/)，進入 **Workers & Pages**，選 **Create application**，再選 **Pages**，然後選 **Upload assets**（直接上傳）。
-3. 輸入專案名稱，它會變成網址 `https://<專案名稱>.pages.dev/`。
-4. 把整個 `dist/` 資料夾拖進上傳區（要拖資料夾本身的內容，`index.html` 要在最上層），按 **Deploy**。
-5. 部署完成後用手機與電腦各開一次網址，確認能進入標題畫面、領養角色、刷牙。
-6. 之後要更新：重新 `npm run build`，在該專案的 **Deployments** 頁面選 **Create new deployment**，再上傳一次 `dist/`。
+- Worker 名稱是 `triki-tooth-diary`，網址會是 `https://triki-tooth-diary.<帳號子網域>.workers.dev/`。要換名稱就改這個欄位。
+- 上傳的資料夾是 `dist/`，所以部署前一定要先建置。
+- 不存在的路徑回傳 404。遊戲只有一頁，不需要單頁應用的轉址。
+
+免費方案的額度（2026-12 查證，以 [官方頁面](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations) 為準）：
+
+- 靜態檔案的請求免費且不限次數。
+- 每個版本最多 20,000 個檔案、單檔 25 MiB；這個遊戲約 91 個檔案、最大的檔案約 2 MB。
+
+#### 快取
+
+不另外設定。Cloudflare 對每個檔案預設回傳 `Cache-Control: public, max-age=0, must-revalidate` 與依內容計算的 `ETag`：瀏覽器每次開啟遊戲都會向主機確認，檔案沒變就只回一個很小的 304，不會重新下載。
+
+沒有加長期快取，是因為 `dist/assets/` 裡同時有檔名含雜湊的程式檔與檔名固定的圖檔；圖檔若長期快取，更新後玩家會繼續看到舊圖。若之後要加，可以用 `public/_headers` 檔只針對程式檔設定（[說明](https://developers.cloudflare.com/workers/static-assets/headers/)）。
+
+#### 使用前請注意
+
+- **網址是公開的。** 知道網址的人都能看到遊戲與客戶素材。試玩階段只把網址給客戶；需要登入限制可另外用 Cloudflare Access（免費方案最多 50 人，要多設定一層）。
+- **正式網域要一次決定好。** 進度依網址來源儲存，`*.workers.dev` 換成自訂網域後，玩家的舊進度不會跟過去。
+- 免費方案的額度與商用條款可能變動，正式上線前請再到 Cloudflare 官方條款頁確認。商用條款在 2026-12 查證時沒有找到明文。
+- 上線前先決定「設定面板裡的展示工具」與 `window.__triki` 除錯入口要不要保留（見前面兩節）。
+
+也可以不用 Cloudflare：`dist/` 能放到任何靜態主機，前面「建置與部署」開頭的說明仍然適用。
+
+### 自動測試與部署（CI/CD）
+
+流程寫在 `.github/workflows/ci-cd.yml`，用 GitHub Actions 執行。公開儲存庫使用 GitHub 標準執行環境是免費的（[說明](https://docs.github.com/en/billing/concepts/product-billing/github-actions)）。
+
+| 時機 | 做什麼 |
+| --- | --- |
+| 每次推送、每個 Pull Request | 安裝套件 → 單元測試 → 型別檢查與建置 → 用 Cloudflare 的執行環境（`wrangler dev`）架起建置結果 → Chrome 與 WebKit 瀏覽器測試 |
+| 推送到 `main`（或在 Actions 頁面手動執行） | 以上全部通過後，把**剛才測過的同一份建置結果**部署到 Cloudflare Workers |
+
+- 任何一步失敗就不會部署，線上版本維持原樣。失敗時的截圖會存成 Actions 的附件（`test-results`），保留 7 天。
+- 從別人 fork 送來的 Pull Request 只會跑測試，拿不到部署金鑰，也不會部署。
+- 部署一次只跑一個，依推送順序進行。
+- 一次完整流程約 5 到 8 分鐘（推估，以實際執行為準）。
+
+#### 第一次設定部署（只要做一次）
+
+部署需要兩個 GitHub Secrets。還沒設定前，部署步驟會顯示警告「Not deployed」並略過，測試照常執行。
+
+1. 取得 Cloudflare **帳號 ID**：登入 [Cloudflare 控制台](https://dash.cloudflare.com/)，在帳號首頁或 **Workers & Pages** 頁面可以看到 Account ID。
+2. 建立 Cloudflare **API Token**：在控制台的 API Tokens 頁面選 **Create Token**，使用可編輯 Workers 的範本（目前名稱是「Edit Cloudflare Workers」），帳號只選這一個，建立後複製 Token。Token 只會顯示一次（[官方說明](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)）。
+3. 到 GitHub 儲存庫的 **Settings → Secrets and variables → Actions**，按 **New repository secret** 新增兩個：
+   - `CLOUDFLARE_API_TOKEN`：第 2 步的 Token
+   - `CLOUDFLARE_ACCOUNT_ID`：第 1 步的帳號 ID
+4. 到 **Actions** 頁面選「CI/CD」，按 **Run workflow** 手動執行一次，或推送任何修改到 `main`。完成後部署步驟的記錄裡會出現網址。
+
+如果這個 Cloudflare 帳號從沒用過 Workers，先在控制台打開一次 **Workers & Pages**，設定好 `workers.dev` 子網域，否則第一次部署可能失敗。
+
+**不要**再到 Cloudflare 控制台把儲存庫接上它自己的 Git 自動部署（Workers Builds）：那樣每次推送會部署兩次，而且它不會等測試通過。
+
+Token 外洩或不再需要時，到 Cloudflare 撤銷它，再更新 GitHub 上的 Secret。
+
+#### 上線前在本機用 Cloudflare 的執行環境測試
+
+```bash
+npm run build
+npx wrangler dev --ip 127.0.0.1 --port 8787
+# 另開一個終端機：
+E2E_BASE_URL=http://127.0.0.1:8787/ npm run test:e2e
+E2E_BASE_URL=http://127.0.0.1:8787/ npm run test:e2e:webkit
+```
+
+`npx wrangler deploy --dry-run` 可以檢查設定與要上傳的檔案，不會真的上傳。2026-12-23 用以上方式測過，Chrome 與 WebKit 各 30 項全部通過。CI 用的也是同一套做法。
 
 > 控制台的按鈕名稱可能會隨 Cloudflare 改版而不同，找不到時以官方文件為準。
 
-使用前請注意：
+#### 從這台電腦手動部署（備用）
 
-- **網址是公開的。** 知道網址的人都能看到遊戲與客戶素材。試玩階段請用不易猜的專案名稱，只給客戶；需要登入限制可另外用 Cloudflare Access（免費方案最多 50 人，要多設定一層）。
-- **不要把這個專案放到公開的 Git 儲存庫**，包括連接 Cloudflare Pages 的 Git 自動部署；要用就必須是私有儲存庫。
-- **正式網域要一次決定好。** 進度依網址來源儲存，`*.pages.dev` 換成自訂網域後，玩家的舊進度不會跟過去。
-- 免費方案的額度與商用條款可能變動，簽約前請再到 Cloudflare 官方條款頁確認。
-- 上線前先決定「設定面板裡的展示工具」與 `window.__triki` 除錯入口要不要保留（見前面兩節）。
+GitHub Actions 無法使用時才需要：
+
+```bash
+npx wrangler login     # 第一次：會開瀏覽器登入 Cloudflare
+npm run deploy         # 建置後上傳 dist/（不會先跑瀏覽器測試）
+```
 
 ## 存檔
 
@@ -285,7 +351,7 @@ npm run build
 
 | 項目 | 來源 | 授權 | 備註 |
 | --- | --- | --- | --- |
-| 角色、特效、Logo、小屋（`public/assets/client/`）、分頁小圖示（`public/favicon.svg`） | 客戶提供 | 客戶所有，未公開 | 不得對外公開或另作他用 |
+| 角色、特效、Logo、小屋（`public/assets/client/`）、分頁小圖示（`public/favicon.svg`） | 客戶提供 | 客戶所有，保留所有權利 | 隨公開儲存庫可被看見，但不得另作他用 |
 | 暫用圖（`public/assets/temp/`）、介面圖示（`src/ui/icons.ts`） | 開發端為本專案製作 | 隨專案交付 | 預期由正式素材取代 |
 | 食物與物品圖示 | 各裝置系統內建的表情符號字型 | 由各系統提供，檔案不在專案內 | 暫用 |
 | 字型 jf open 粉圓（Huninn）v1.003 | justfont，<https://github.com/justfont/Huninn> | SIL Open Font License 1.1 | 授權全文在 `public/fonts/OFL.txt`；專案內是取子集後的修改版 |

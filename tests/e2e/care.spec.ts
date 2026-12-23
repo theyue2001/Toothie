@@ -95,6 +95,86 @@ test('a snack costs coins, and after a few the pet is full', async ({ page }) =>
   expect((await snapshot(page)).stats).toEqual(full.stats);
 });
 
+/** Count how often the game saves and announces a change (which redraws an open panel). */
+function countChanges(page: Page): Promise<void> {
+  return game(page, (t) => {
+    const w = window as unknown as { __changes: number };
+    w.__changes = 0;
+    t.store.bus.on('change', () => (w.__changes += 1));
+  });
+}
+function changes(page: Page): Promise<number> {
+  return game(page, () => (window as unknown as { __changes: number }).__changes);
+}
+
+test('a snack is still bought when the finger is down while the game redraws the panel', async ({ page }) => {
+  await startWithPet(page);
+  const before = await snapshot(page);
+  await page.locator('[data-nav="shop"]').click();
+  const apple = page.locator('[data-food="apple"]');
+  await apple.waitFor();
+  await countChanges(page);
+
+  // finger down on the apple ...
+  const box = (await apple.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // ... the game's 5-second tick saves and redraws while it is held ...
+  await run(page, 5200, 0);
+  expect(await changes(page), 'the game should have announced a change while the finger was down').toBeGreaterThan(0);
+  // ... and the finger lifts: still a tap
+  await page.mouse.up();
+  await run(page, 500);
+
+  const after = await snapshot(page);
+  expect(after.coins).toBeLessThan(before.coins);
+  expect(after.state).toBe('eating');
+});
+
+test('a redraw leaves untouched parts of the open panel alone, and updates the ones that changed', async ({ page }) => {
+  await startWithPet(page);
+  await page.locator('[data-nav="shop"]').click();
+  await page.locator('[data-food="apple"]').waitFor();
+  await game(page, () => {
+    const el = document.querySelector('[data-food="apple"]') as unknown as { __mark?: boolean };
+    el.__mark = true;
+  });
+  const marked = (): Promise<boolean> =>
+    game(page, () => !!(document.querySelector('[data-food="apple"]') as unknown as { __mark?: boolean } | null)?.__mark);
+
+  await countChanges(page);
+  await run(page, 5200);
+  expect(await changes(page)).toBeGreaterThan(0);
+  expect(await marked(), 'the same button is still there after the tick').toBe(true);
+
+  // real change: coins go up, the panel shows the new number and keeps working
+  const coins = (await snapshot(page)).coins;
+  await game(page, (t) => t.store.debugAddCoins(7));
+  await run(page, 300);
+  await expect(page.locator('.panel .note-coins')).toHaveText(String(coins + 7));
+  await page.locator('[data-food="apple"]').click();
+  await run(page, 500);
+  expect((await snapshot(page)).state).toBe('eating');
+});
+
+test('a panel that is scrolling smoothly is not interrupted by a redraw', async ({ page }) => {
+  await startWithPet(page);
+  await page.locator('[aria-label="設定"]').click();
+  await page.locator('#demo-tools summary').click();
+  const top = await game(page, () => {
+    const body = document.querySelector('.panel-body') as HTMLElement;
+    const max = body.scrollHeight - body.clientHeight;
+    body.scrollTo({ top: max, behavior: 'smooth' });
+    return max;
+  });
+  expect(top).toBeGreaterThan(300);
+  await countChanges(page);
+  await run(page, 5200, 0); // a tick lands while the scroll is under way
+  await page.waitForTimeout(1500);
+  const at = await game(page, () => (document.querySelector('.panel-body') as HTMLElement).scrollTop);
+  expect(at).toBeGreaterThan(top - 2);
+});
+
 test('sweets are fun but leave the teeth dirtier', async ({ page }) => {
   await startWithPet(page);
   await game(page, (t) => t.store.debugSetStats({ mood: 50, clean: 80 }));

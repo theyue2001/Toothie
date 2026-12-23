@@ -235,14 +235,36 @@ export class App {
     });
   }
 
+  /**
+   * Bring the open panel up to date. Only the parts that really changed are
+   * replaced: the game saves and redraws every few seconds, and a button that
+   * is swapped for an identical copy while a finger is on it loses the tap
+   * (the browser sends no click when the pressed element is gone). A kept
+   * element also keeps the scroll, a running scroll animation and focus.
+   *
+   * Two elements that are structurally equal (same tags, attributes, text) also
+   * act the same, because every handler in renderPanel() is built from exactly
+   * what shows on screen.
+   */
   private renderPanelBody(): void {
     if (!this.currentPanel || !this.panelBody) return;
-    const scroll = this.panelBody.scrollTop;
-    clear(this.panelBody);
+    const body = this.panelBody;
+    const next: Node[] = [];
     for (const child of renderPanel(this, this.currentPanel)) {
-      if (child instanceof Node) this.panelBody.appendChild(child);
+      if (child instanceof Node) next.push(child);
     }
-    this.panelBody.scrollTop = scroll;
+    const scroll = body.scrollTop;
+    const old = Array.from(body.childNodes);
+    let changed = old.length !== next.length;
+    for (let i = 0; i < next.length; i++) {
+      const was = old[i];
+      if (was?.isEqualNode(next[i]!)) continue;
+      changed = true;
+      if (was) body.replaceChild(next[i]!, was);
+      else body.appendChild(next[i]!);
+    }
+    for (let i = next.length; i < old.length; i++) old[i]!.remove();
+    if (changed) body.scrollTop = scroll;
   }
 
   // ─────────── panels ───────────

@@ -37,6 +37,11 @@ async function scrub(page: Page, until: number): Promise<void> {
 
 test('petting makes friends; poking again and again makes it cross', async ({ page }) => {
   await startWithPet(page);
+  // The fake clock keeps ticking in real time unless it is paused. Being cross
+  // depends on six taps within 2.6 seconds of game time, so on a slow computer
+  // (CI draws in software) the taps would drift apart. From here, game time only
+  // moves when `run()` moves it.
+  await page.clock.pauseAt(new Date((await game(page, () => Date.now())) + 1000));
   const before = await snapshot(page);
   await tapPet(page);
   await run(page, 1200);

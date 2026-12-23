@@ -67,7 +67,7 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: Browser tests (${{ matrix.browser }} ${{ matrix.shard }}/2)
+    name: Browser tests (${{ matrix.browser }} ${{ matrix.shard }}/4)
     needs: build
     runs-on: ubuntu-24.04
     # A runner has no graphics card and draws every frame in software, so the
@@ -78,10 +78,10 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chrome, webkit]
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
       E2E_BASE_URL: http://127.0.0.1:8787/
-      E2E_TIMEOUT_MS: '300000'
+      E2E_TIMEOUT_MS: '600000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,7 +124,7 @@ jobs:
           exit 1
 
       - name: Browser tests
-        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/4
 
       - name: Keep failure screenshots
         if: ${{ failure() }}

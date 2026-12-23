@@ -26,14 +26,16 @@ const external = process.env.E2E_BASE_URL;
 // Several tests fast-forward the game's clock by a minute or more, and the game
 // draws every simulated frame. On a computer with a graphics card that takes a
 // few seconds; on a CI runner, which draws in software, the longest test takes
-// two minutes or more. CI therefore sets E2E_TIMEOUT_MS to give each test longer.
+// five minutes. CI therefore sets E2E_TIMEOUT_MS to give each test longer.
 const timeout = Number(process.env.E2E_TIMEOUT_MS) || 60_000;
 
 export default defineConfig({
   testDir: 'tests/e2e',
   outputDir: 'test-results',
   timeout,
-  fullyParallel: false,
+  // One test at a time, but each test counts on its own when CI splits the run
+  // into shards (otherwise a whole file always stays together).
+  fullyParallel: true,
   workers: 1,
   reporter: [['list']],
   use: {

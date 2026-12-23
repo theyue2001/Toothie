@@ -1,4 +1,9 @@
+import type { Page } from '@playwright/test';
 import { closeDialog, expect, run, snapshot, startWithPet, test } from './helpers';
+
+/** How wide the picture side of every card is drawn: nothing at all while a card is face down. */
+const pictureWidths = (page: Page): Promise<number[]> =>
+  page.locator('.memory-card .memory-front').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
 
 test('memory game: matching every pair pays a reward', async ({ page }) => {
   await startWithPet(page);
@@ -9,6 +14,7 @@ test('memory game: matching every pair pays a reward', async ({ page }) => {
   await expect(page.locator('.memory-card')).toHaveCount(12);
   await run(page, 2600, 500); // the cards are shown for a moment, then turn over
   await expect(page.locator('.memory-card.is-open')).toHaveCount(0);
+  expect((await pictureWidths(page)).filter((w) => w > 0)).toEqual([]); // no picture can be seen
 
   // which cards belong together
   const faces = await page.locator('.memory-card .memory-img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
@@ -19,7 +25,10 @@ test('memory game: matching every pair pays a reward', async ({ page }) => {
 
   // a wrong pair turns back over
   await page.locator(`.memory-card[data-index="${pairs[0]![0]}"]`).click();
-  await run(page, 300, 100);
+  await run(page, 300, 450);
+  const shown = await pictureWidths(page); // only the card that was tapped shows its picture
+  expect(shown.filter((w) => w > 0)).toHaveLength(1);
+  expect(shown[pairs[0]![0]!]).toBeGreaterThan(40);
   await page.locator(`.memory-card[data-index="${pairs[1]![0]}"]`).click();
   await run(page, 1500, 300);
   await expect(page.locator('.memory-card.is-open')).toHaveCount(0);

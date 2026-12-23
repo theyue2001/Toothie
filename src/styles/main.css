@@ -2440,7 +2440,6 @@ body {
   width: 100%;
   max-width: min(430px, calc((var(--stage-h, 800) * 1px - 262px) * 0.62));
   margin: auto 0;
-  perspective: 1000px;
 }
 
 .memory-card {
@@ -2454,14 +2453,15 @@ body {
 .memory-inner {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
-  transition: transform 0.32s;
 }
 
-.memory-card.is-open .memory-inner {
-  transform: rotateY(180deg);
-}
-
+/*
+ * Turning a card over is drawn in two halves: the side that is showing squeezes
+ * flat, then the other side opens out. It looks the same as a card turning
+ * around, but needs no 3D drawing. (A 3D flip relies on the browser hiding the
+ * far side of the card. Screenshots taken by the WebKit test browser do not
+ * hide it, so the picture showed through the back of every card in them.)
+ */
 .memory-back,
 .memory-front {
   position: absolute;
@@ -2470,13 +2470,15 @@ body {
   place-items: center;
   border: 3px solid var(--blue);
   border-radius: 20px;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
+  transition: transform 0.16s ease-in;
 }
 
+/* face down: the back shows. When a card closes, the back opens out second. */
 .memory-back {
   background: var(--sky);
   box-shadow: 0 4px 0 var(--blue);
+  transition-timing-function: ease-out;
+  transition-delay: 0.16s;
 }
 
 .memory-back .icon {
@@ -2487,7 +2489,20 @@ body {
 
 .memory-front {
   background: var(--white);
-  transform: rotateY(180deg);
+  transform: scaleX(0);
+}
+
+/* face up: the picture shows. When a card opens, the picture opens out second. */
+.memory-card.is-open .memory-back {
+  transform: scaleX(0);
+  transition-timing-function: ease-in;
+  transition-delay: 0s;
+}
+
+.memory-card.is-open .memory-front {
+  transform: scaleX(1);
+  transition-timing-function: ease-out;
+  transition-delay: 0.16s;
 }
 
 .memory-img {
@@ -2781,13 +2796,13 @@ body {
 
 @keyframes matched {
   0% {
-    transform: rotateY(180deg) scale(1);
+    scale: 1;
   }
   50% {
-    transform: rotateY(180deg) scale(1.1);
+    scale: 1.1;
   }
   100% {
-    transform: rotateY(180deg) scale(1);
+    scale: 1;
   }
 }
 

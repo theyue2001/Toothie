@@ -47,6 +47,7 @@ npm run dev     # 啟動開發伺服器
 | `npm run test:e2e:webkit` | 同一套測試，改用 WebKit（Safari 的引擎）。第一次要先執行 `npx playwright install webkit`。 |
 | `npm run font` | 依照遊戲裡出現的文字重新產生網頁字型。**改過任何顯示文字後都要執行一次。** |
 | `npm run art` | 從客戶原始檔重新產生遊戲用的圖檔（需要 `source-assets/`）。 |
+| `npm run demo:video` | 自動操作遊戲，錄成功能操作介紹影片，輸出到 `video/`。見「操作介紹影片」。 |
 | `npm run deploy` | 建置後上傳到 Cloudflare Workers。第一次要先執行 `npx wrangler login`，見「建置與部署」。 |
 
 `npm run font` 與 `npm run art` 會用到 Python，設定方式見「素材」一節。
@@ -93,6 +94,8 @@ public/
 tests/unit/             單元測試
 tests/e2e/              瀏覽器自動化測試
 tools/                  產生圖檔與字型的工具、手動檢查用的腳本
+tools/demo-video/       錄製操作介紹影片的工具（見「操作介紹影片」）
+video/                  錄好的影片（不進版本控制）
 source-assets/client/   客戶原始檔（不進版本控制）
 .github/workflows/      自動測試與部署（CI/CD，見「建置與部署」）
 wrangler.jsonc          Cloudflare Workers 部署設定（見「建置與部署」）
@@ -194,6 +197,39 @@ python3 -m venv .tools/venv
 ### 除錯用的入口
 
 瀏覽器主控台可以用 `window.__triki` 取得遊戲狀態（`store`）、介面（`app`）、Phaser 遊戲（`game`）與事件匯流排（`bus`），自動化測試也是靠它讀取狀態。正式公開前可以考慮移除，位置在 `src/main.ts` 最後。
+
+## 操作介紹影片
+
+`npm run demo:video` 會自動操作遊戲，錄成一部介紹目前全部功能的影片：約 11 分 40 秒，1920×1080，共 14 章，有遊戲音效。每一步的說明文字直接顯示在畫面右側，不需要另外開字幕。
+
+| 輸出的檔案 | 內容 |
+| --- | --- |
+| `video/triki-walkthrough.mp4` | 影片本身，內含章節標記。 |
+| `video/triki-walkthrough.chapters.txt` | 每一章的開始時間。 |
+| `video/subtitles/triki-walkthrough.zh-TW.srt` | 字幕檔，內容和畫面上的說明文字相同，給需要另外上傳字幕的平台使用。 |
+
+字幕檔放在子資料夾裡，是因為許多播放器會自動載入影片旁邊同名的字幕檔，畫面上就會出現兩份一樣的字。`video/` 不進版本控制，需要時重新錄製即可。
+
+第一次使用前要先安裝 ffmpeg。它只在這台電腦上用來壓製影片，不會進到遊戲裡：
+
+```bash
+npm install --prefix .tools/ffmpeg ffmpeg-static
+```
+
+電腦上已經有 ffmpeg 的話，也可以用環境變數 `FFMPEG` 指定它的位置。另外需要本機已安裝 Google Chrome。
+
+- **改內容**：每一章說什麼、點哪裡，都寫在 `tools/demo-video/story.mjs`。遊戲的介面或文字改過之後，影片也要跟著改這個檔案。
+- **先彩排**：`npm run demo:video -- --rehearse` 不錄影，只用很快的速度把每一步走一遍，並把每一句說明當下的畫面存到 `.tools/work/demo-video/rehearsal/`。哪一步找不到按鈕、哪一句說明放不進字卡，都會在這時候報出來。
+- **只重錄幾章**：`npm run demo:video -- --only=shop,games` 只重錄指定的章節，再和其餘章節重新接起來；`--from=night` 則是從某一章錄到最後。兩者都要先完整錄過一次。
+- 畫面版型在 `tools/demo-video/studio.html`，錄影流程在 `tools/demo-video/record.mjs`，其餘選項寫在該檔案開頭。
+
+影片是實際操作遊戲錄下來的，沒有另外合成畫面。不過為了在十幾分鐘內拍完，有幾處是事先安排好的：
+
+- 遊戲裡的時間用存檔中的時間位移來設定（上午十點開始、晚上十點前、隔天早上），所以不必真的等到晚上。
+- 收到禮物、食物卡牙縫、咬冰塊、外出野餐這幾個事件，是用展示工具的「立刻觸發事件」在講到的時候觸發的。
+- 刷牙那一章開始前，先把清潔值調低並加上牙菌斑。
+- 每一章開始前會重新載入遊戲，這段時間畫面由章節卡片蓋住。
+- 存檔的亂數種子是固定的，所以任務送的收藏品、離線時發生的事，每次錄出來都相同。小遊戲的題目則每一局都不同，腳本是讀出當局的答案來玩的。
 
 ## 建置與部署
 

@@ -1,0 +1,1006 @@
+// Record the walkthrough video of the game ("操作介紹影片").
+//
+// usage: node tools/demo-video/record.mjs [options]        (or: npm run demo:video -- [options])
+//
+//   --rehearse        go through every step quickly without filming, saving a
+//                     screenshot at each caption. Do this first after changing the story.
+//   --only=id[,id]    film only these chapters again, then rebuild the video from all the
+//                     chapter files. Needs an earlier complete run (it starts from the game
+//                     state that run saved for the chapter).
+//   --from=id         film from this chapter to the end (same requirement)
+//   --no-build        reuse the copy of the game built by the last run
+//   --headed          show the browser window while it works
+//   --out=path        where the finished video goes (default: video/triki-walkthrough.mp4)
+//   --fps=30          frames per second of the video
+//
+// What comes out, next to each other:
+//   <out>.mp4                 the video: captions are part of the picture, the game's sounds are in it
+//   <out>.chapters.txt        when each chapter starts
+//   subtitles/<out>.zh-TW.srt the same captions as a subtitle file, for sites that take one.
+//                             It is in a folder of its own because many players load a subtitle
+//                             file that lies beside the video, and would show every caption twice.
+//
+// How it works: the game is built into .tools/work/demo-video/dist and served on a local
+// port. Chrome opens studio.html (1920 x 1080), which shows the game in a phone-sized frame
+// next to the captions. The chapters in story.mjs are then played with a real mouse pointer.
+// Every picture Chrome paints is piped to ffmpeg, one MP4 per chapter. What the game sends to
+// the loudspeakers is collected at the same time, one WAV per chapter. At the end the chapters
+// are joined and the sound is added.
+//
+// Needs: the Google Chrome installed on this machine, and ffmpeg. ffmpeg is looked for in
+// $FFMPEG, then .tools/ffmpeg (npm install --prefix .tools/ffmpeg ffmpeg-static), then PATH.
+
+import { chromium } from '@playwright/test';
+import { spawn, spawnSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CHAPTERS, CLOSING_CARD, OPENING_CARD } from './story.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '../..');
+const WORK = join(ROOT, '.tools/work/demo-video');
+const DIST = join(WORK, 'dist');
+const SEGMENTS = join(WORK, 'segments');
+const STATE = join(WORK, 'state');
+const REHEARSAL = join(WORK, 'rehearsal');
+
+const WIDTH = 1920;
+const HEIGHT = 1080;
+const SAVE_KEY = 'triki.save.v1';
+/** Samples per second of the sound track. */
+const RATE = 48000;
+/** The game's sounds are quiet next to other videos; this much louder in the video. */
+const SOUND_GAIN_DB = 9;
+
+const flags = Object.fromEntries(
+  process.argv.slice(2).map((a) => {
+    const i = a.indexOf('=');
+    return i < 0 ? [a.replace(/^--/, ''), 'true'] : [a.slice(2, i), a.slice(i + 1)];
+  }),
+);
+const REHEARSE = flags.rehearse === 'true';
+const FPS = Number(flags.fps ?? 30);
+const OUT = resolve(ROOT, flags.out ?? 'video/triki-walkthrough.mp4');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(...a);
+
+// ─────────── tools ───────────
+
+function findFfmpeg() {
+  const candidates = [process.env.FFMPEG, join(ROOT, '.tools/ffmpeg/node_modules/ffmpeg-static/ffmpeg'), 'ffmpeg'].filter(Boolean);
+  for (const bin of candidates) {
+    if (spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0) return bin;
+  }
+  throw new Error(
+    'ffmpeg was not found. Install it once with:\n  npm install --prefix .tools/ffmpeg ffmpeg-static\nor set FFMPEG to the path of an ffmpeg program.',
+  );
+}
+
+function run(bin, args, what) {
+  const r = spawnSync(bin, args, { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
+  if (r.status !== 0) throw new Error(`${what} failed (exit ${r.status})`);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/** Serve the built game, plus this folder's studio page under /__studio/. */
+function serve() {
+  const server = createServer((req, res) => {
+    let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let base = DIST;
+    if (path.startsWith('/__studio/')) {
+      base = HERE;
+      path = path.slice('/__studio'.length);
+    }
+    if (path.endsWith('/')) path += 'index.html';
+    const file = normalize(join(base, path));
+    if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404).end('not found');
+      return;
+    }
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, origin: `http://127.0.0.1:${server.address().port}` })));
+}
+
+// ─────────── filming ───────────
+
+/**
+ * Film the page into `file` until `stop()` is called.
+ *
+ * Chrome only sends a picture when something on the page changed, each with the
+ * time it was painted. They are laid onto a steady grid of FPS pictures per
+ * second by repeating the latest one, so pauses in the video last as long as
+ * they did in the browser.
+ */
+async function film(page, ffmpeg, file) {
+  const ff = spawn(
+    ffmpeg,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
+      // Chrome's JPEGs are full-range BT.601; video players expect BT.709 "TV" range.
+      '-vf', 'scale=in_color_matrix=bt601:in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '15', '-g', String(FPS * 2),
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+      '-movflags', '+faststart', file,
+    ],
+    { stdio: ['pipe', 'inherit', 'inherit'] },
+  );
+  const done = new Promise((ok, fail) => {
+    ff.on('error', fail);
+    ff.on('exit', (code) => (code === 0 ? ok() : fail(new Error(`ffmpeg stopped with code ${code}`))));
+  });
+  const put = (buf) => new Promise((ok) => (ff.stdin.write(buf) ? ok() : ff.stdin.once('drain', ok)));
+
+  let first = null; // when the first picture was painted (ms since 1970, the same clock as Date.now())
+  let latest = null;
+  let written = 0;
+  let received = 0;
+  let queue = Promise.resolve();
+  const fillTo = async (count) => {
+    while (latest && written < count) {
+      await put(latest);
+      written += 1;
+    }
+  };
+
+  await page.screencast.start({
+    size: { width: WIDTH, height: HEIGHT },
+    quality: 93,
+    onFrame: ({ data, timestamp }) => {
+      queue = queue.then(async () => {
+        // Chrome gives milliseconds; an older one gave seconds
+        const t = timestamp > 1e11 ? timestamp : timestamp * 1000;
+        if (first === null) first = t;
+        await fillTo(Math.round(((t - first) / 1000) * FPS)); // the previous picture lasts until this one
+        latest = data;
+        received += 1;
+      });
+    },
+  });
+  const startedWall = Date.now();
+
+  return {
+    async stop() {
+      const stopWall = Date.now();
+      await page.screencast.stop();
+      await queue;
+      const zero = first ?? startedWall;
+      await fillTo(Math.max(written + 1, Math.round(((stopWall - zero) / 1000) * FPS)));
+      ff.stdin.end();
+      await done;
+      /** zero: the Date.now() that is time 0 of this file. */
+      return { frames: written, pictures: received, seconds: written / FPS, zero };
+    },
+  };
+}
+
+// ─────────── sound ───────────
+
+/**
+ * Runs inside the game before its own code. Everything the game connects to
+ * the loudspeakers is also sent here in small pieces, each with the time it
+ * would be heard. (Headless Chrome has no loudspeakers to record from.)
+ */
+function tapSound() {
+  const PIECE = 1024;
+  const connect = AudioNode.prototype.connect;
+  const taps = new WeakMap();
+  AudioNode.prototype.connect = function (target, ...rest) {
+    if (target instanceof AudioDestinationNode) {
+      const ctx = target.context;
+      let tap = taps.get(ctx);
+      if (!tap) {
+        tap = ctx.createScriptProcessor(PIECE, 1, 1);
+        taps.set(ctx, tap);
+        let zero = null; // the Date.now() at which the context's clock read 0
+        tap.onaudioprocess = (e) => {
+          const z = Date.now() - ctx.currentTime * 1000;
+          if (zero === null || Math.abs(z - zero) > 120) zero = z; // (again after the context was paused)
+          const data = e.inputBuffer.getChannelData(0);
+          let peak = 0;
+          for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+          if (peak < 1e-4) return;
+          const pcm = new Int16Array(data.length);
+          for (let i = 0; i < data.length; i++) pcm[i] = Math.max(-1, Math.min(1, data[i])) * 32767;
+          // measured in Chrome: what a ScriptProcessor is handed was played two pieces before `playbackTime`
+          const heard = e.playbackTime - (2 * PIECE) / ctx.sampleRate;
+          window.__trikiSound({ at: zero + heard * 1000, rate: ctx.sampleRate, pcm: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))) });
+        };
+        connect.call(tap, target); // a ScriptProcessor only runs while it is connected; it plays silence
+      }
+      connect.call(this, tap);
+    }
+    return connect.call(this, target, ...rest);
+  };
+}
+
+/** The pieces of sound heard during a take -> a WAV file as long as its video. */
+function soundTrack(pieces, zero, seconds) {
+  const total = Math.round(seconds * RATE);
+  const mix = new Float32Array(total);
+  for (const piece of pieces) {
+    const bytes = Buffer.from(piece.pcm, 'base64');
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length >> 1);
+    const start = Math.round(((piece.at - zero) / 1000) * RATE);
+    const ratio = piece.rate / RATE;
+    const length = Math.floor(pcm.length / ratio);
+    for (let i = 0; i < length; i++) {
+      const at = start + i;
+      if (at < 0 || at >= total) continue;
+      const pos = i * ratio;
+      const a = pcm[Math.floor(pos)];
+      const b = pcm[Math.min(pcm.length - 1, Math.floor(pos) + 1)];
+      mix[at] += (a + (b - a) * (pos % 1)) / 32768;
+    }
+  }
+  const wav = Buffer.alloc(44 + total * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + total * 2, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); // PCM
+  wav.writeUInt16LE(1, 22); // one channel
+  wav.writeUInt32LE(RATE, 24);
+  wav.writeUInt32LE(RATE * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(total * 2, 40);
+  let peak = 0;
+  for (let i = 0; i < total; i++) {
+    const v = Math.max(-1, Math.min(1, mix[i]));
+    peak = Math.max(peak, Math.abs(v));
+    wav.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
+  }
+  return { wav, peak };
+}
+
+// ─────────── subtitles ───────────
+
+const srtTime = (s) => {
+  const ms = Math.max(0, Math.round(s * 1000));
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+};
+
+/** A long caption in two lines, broken after the punctuation mark nearest its middle. */
+function twoLines(text) {
+  const chars = [...text];
+  if (chars.length <= 22) return text;
+  let best = -1;
+  chars.forEach((c, i) => {
+    if (i < chars.length - 1 && '，。；：、！？…'.includes(c) && (best < 0 || Math.abs(i - chars.length / 2) < Math.abs(best - chars.length / 2))) best = i;
+  });
+  return best < 0 ? text : `${chars.slice(0, best + 1).join('')}\n${chars.slice(best + 1).join('')}`;
+}
+
+/** `marks`: [{ t: seconds into the video, text }] in order; an empty text means "no caption". */
+function srt(marks, end) {
+  const cues = [];
+  for (const [i, m] of marks.entries()) {
+    const text = m.text.replace(/\*\*/g, '').trim();
+    const until = marks[i + 1]?.t ?? end;
+    const last = cues[cues.length - 1];
+    if (last && last.text === text && Math.abs(last.until - m.t) < 0.05) last.until = until;
+    else if (text && until - m.t > 0.2) cues.push({ from: m.t, until, text });
+  }
+  return cues.map((c, i) => `${i + 1}\n${srtTime(c.from)} --> ${srtTime(c.until - 0.04)}\n${twoLines(c.text)}\n`).join('\n');
+}
+
+/** Seconds of video in a file. */
+function duration(ffmpeg, file) {
+  const r = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' });
+  const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(r.stderr ?? '');
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
+}
+
+// ─────────── the director: what a chapter can do ───────────
+
+/**
+ * Runs inside the game, as window.__glideScroll: scroll `el` to `goal` pixels
+ * with an ease, one step per picture. (The browser's own smooth scrolling stops
+ * half-way whenever the game redraws the open panel, which it does every five
+ * seconds.)
+ */
+function glideScroll(el, goal) {
+  return new Promise((done, fail) => {
+    const from = el.scrollTop;
+    const to = Math.max(0, Math.min(goal, el.scrollHeight - el.clientHeight));
+    const time = Math.min(1100, 320 + Math.abs(to - from) * 0.9);
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / time);
+      el.scrollTop = from + (to - from) * (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+      if (t < 1) requestAnimationFrame(step);
+      else if (Math.abs(el.scrollTop - to) > 2) fail(new Error(`the list stopped at ${el.scrollTop}px instead of ${to}px`));
+      else done();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+const readingMs = (text) => Math.max(2300, 1000 + [...text.replace(/\*\*/g, '')].length * 170);
+
+class Director {
+  constructor(page, origin) {
+    this.page = page;
+    this.origin = origin;
+    /** Planned pauses are this much shorter in a rehearsal. */
+    this.pace = REHEARSE ? 0.12 : 1;
+    this.mouse = { x: 1180, y: 940 };
+    this.readUntil = 0;
+    this.shots = 0;
+    this.chapter = null;
+    this.problems = [];
+    /** Sound heard during the take that is being filmed, and when the finger went down. */
+    this.sound = [];
+    this.downs = [];
+    /** Captions of the take that is being filmed: { at: Date.now(), text }. */
+    this.captions = [];
+    /** What the caption card says now, and whether a full-screen card hides it. */
+    this.shown = '';
+    this.hidden = false;
+  }
+
+  get frame() {
+    const frame = this.page.frame({ name: 'game' });
+    if (!frame) throw new Error('the game frame is missing');
+    return frame;
+  }
+
+  /** A locator inside the game. */
+  $(selector) {
+    return this.frame.locator(selector);
+  }
+
+  studio(method, ...args) {
+    return this.page.evaluate(([m, a]) => window.studio[m](...a), [method, args]);
+  }
+
+  /** A pause that is only there for the viewer. */
+  wait(ms) {
+    return sleep(ms * this.pace);
+  }
+
+  /** A pause the game itself needs (an animation, a timer): never shortened. */
+  hold(ms) {
+    return sleep(ms);
+  }
+
+  /** Give the viewer time to finish reading the caption that is up. */
+  async read() {
+    const left = this.readUntil - Date.now();
+    if (left > 0) await sleep(left);
+  }
+
+  /** Put a text in the caption card, and remember when: the subtitle file is made from these. */
+  async caption(text, hint = null) {
+    await this.studio('caption', text, hint);
+    this.shown = text;
+    if (!this.hidden) this.captions.push({ at: Date.now(), text });
+  }
+
+  /** A full-screen card goes over everything (or comes off again). */
+  async card(on, html) {
+    await this.studio('card', on, html);
+    this.hidden = on;
+    this.captions.push({ at: Date.now(), text: on ? '' : this.shown });
+  }
+
+  /** Show a caption for the step that follows. `hint` is tap, drag, type or watch. */
+  async say(text, hint = null, lead = 1000) {
+    await this.read();
+    await this.caption(text, hint);
+    this.readUntil = Date.now() + readingMs(text) * this.pace;
+    if (REHEARSE) {
+      this.shots += 1;
+      const name = `${this.chapter}-${String(this.shots).padStart(2, '0')}.png`;
+      await sleep(250);
+      await this.page.screenshot({ path: join(REHEARSAL, name) });
+      const over = await this.page.evaluate(() => {
+        const box = document.getElementById('caption');
+        const style = getComputedStyle(box);
+        const room = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        const used = [...box.children].filter((el) => !el.hidden).reduce((sum, el) => sum + el.offsetHeight, 0) + (document.getElementById('hint').hidden ? 0 : parseFloat(style.rowGap) || 0);
+        return Math.round(used - room);
+      });
+      if (over > 0) this.problems.push(`caption is ${over}px too tall for its card: ${text}`);
+    }
+    await this.wait(lead);
+  }
+
+  /** Run `fn(window.__triki, arg)` inside the game. */
+  game(fn, arg) {
+    return this.frame.evaluate(`(${fn.toString()})(window.__triki, ${JSON.stringify(arg ?? null)})`);
+  }
+
+  // ── pointing ──
+
+  /** Top-left corner of the game inside the page. */
+  async frameOrigin() {
+    const box = await this.page.locator('#game-frame').boundingBox();
+    return { x: box.x, y: box.y };
+  }
+
+  /** A point of the game's stage (design units, 500 wide) in page pixels. */
+  async stagePoint(sx, sy) {
+    const o = await this.frameOrigin();
+    const p = await this.frame.evaluate(
+      ([x, y]) => {
+        const ui = document.getElementById('ui');
+        const rect = ui.getBoundingClientRect();
+        const scale = rect.width / ui.offsetWidth;
+        return { x: rect.left + x * scale, y: rect.top + y * scale };
+      },
+      [sx, sy],
+    );
+    return { x: o.x + p.x, y: o.y + p.y };
+  }
+
+  /** Where the pet is standing, in page pixels. */
+  async petPoint() {
+    const p = await this.game((t) => t.app.petStagePoint());
+    if (!p) throw new Error('the pet is not in the house');
+    return this.stagePoint(p.x, p.y);
+  }
+
+  /** Move the pointer there the way a hand would: eased, never a jump. */
+  async glide(x, y, ms) {
+    const from = { ...this.mouse };
+    const dist = Math.hypot(x - from.x, y - from.y);
+    const total = (ms ?? Math.min(820, Math.max(280, dist * 1.05))) * (REHEARSE ? 0.15 : 1);
+    const start = Date.now();
+    for (;;) {
+      const t = Math.min(1, (Date.now() - start) / total);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      await this.page.mouse.move(from.x + (x - from.x) * e, from.y + (y - from.y) * e);
+      if (t >= 1) break;
+      await sleep(8);
+    }
+    this.mouse = { x, y };
+  }
+
+  /**
+   * Every five seconds the game saves and redraws the open panel from scratch.
+   * A tap that goes down on a button just before that and comes up just after
+   * is lost, because the button was replaced in between. So wait out a redraw
+   * that is about to happen.
+   */
+  async clearOfRedraw() {
+    const left = await this.frame.evaluate(() => (window.__tickAt === undefined ? null : 5000 - ((performance.now() - window.__tickAt) % 5000)));
+    if (left === null) return;
+    if (left < 330) await sleep(left + 110);
+    else if (left > 4900) await sleep(110);
+  }
+
+  async press(after = 900, lift = false) {
+    await this.wait(140);
+    await this.clearOfRedraw();
+    if (lift) await this.studio('liftAfterTap');
+    this.downs.push(Date.now());
+    await this.page.mouse.down();
+    await sleep(110);
+    await this.page.mouse.up();
+    await this.wait(after);
+  }
+
+  /** Tap a point of the page. With `lift` the fingertip vanishes as it lets go (see studio.liftAfterTap). */
+  async tapAt(x, y, after, lift = false) {
+    await this.glide(x, y);
+    await this.press(after, lift);
+  }
+
+  async tapStage(sx, sy, after) {
+    const p = await this.stagePoint(sx, sy);
+    await this.tapAt(p.x, p.y, after);
+  }
+
+  /** Centre of an element of the game, in page pixels; it is scrolled into view first. */
+  async pointOf(target, { fx = 0.5, fy = 0.5 } = {}) {
+    const locator = typeof target === 'string' ? this.$(target).first() : target;
+    await locator.waitFor({ state: 'visible', timeout: 8000 });
+    await locator.evaluate((el) => {
+      const scroller = el.closest('.panel-body');
+      if (!scroller) return null;
+      const r = el.getBoundingClientRect();
+      const view = scroller.getBoundingClientRect();
+      if (r.top >= view.top + 4 && r.bottom <= view.bottom - 4) return null;
+      // bring it to the middle of the list
+      return window.__glideScroll(scroller, scroller.scrollTop + (r.top + r.height / 2) - (view.top + view.height / 2));
+    });
+    const box = await locator.boundingBox();
+    if (!box) throw new Error(`cannot find the position of ${target}`);
+    return { x: box.x + box.width * fx, y: box.y + box.height * fy, locator };
+  }
+
+  /** Tap an element of the game (a selector or a locator). */
+  async tap(target, after, opts) {
+    let p = await this.pointOf(target, opts);
+    await this.glide(p.x, p.y);
+    // it may have moved while the finger was on its way (a list that was still scrolling)
+    for (let i = 0; i < 4; i++) {
+      const again = await this.pointOf(p.locator, opts);
+      if (Math.hypot(again.x - p.x, again.y - p.y) < 2) break;
+      p = again;
+      await this.glide(p.x, p.y, 160);
+    }
+    // fail loudly when something else is under the finger: a tap that lands elsewhere ruins the take
+    const o = await this.frameOrigin();
+    const hit = await p.locator.evaluate(
+      (el, [x, y]) => {
+        const top = document.elementFromPoint(x, y);
+        return top ? (el === top || el.contains(top) ? '' : `<${top.tagName.toLowerCase()} class="${top.className}">`) : 'nothing';
+      },
+      [p.x - o.x, p.y - o.y],
+    );
+    if (hit) throw new Error(`${typeof target === 'string' ? target : 'the target'} is not under the finger, ${hit} is`);
+    await this.press(after);
+  }
+
+  /** Tap the pet where it stands right now, then take the finger off him so his face shows. */
+  async tapPet(after = 900) {
+    let p = await this.petPoint();
+    await this.glide(p.x, p.y);
+    p = await this.petPoint(); // it may have taken a step meanwhile
+    await this.page.mouse.move(p.x, p.y);
+    this.mouse = p;
+    await this.press(260);
+    await this.glide(p.x + 96, p.y + 84, 420);
+    await this.wait(after);
+  }
+
+  /** Press at the first point (page pixels), draw through the others, release. */
+  async drag(points, msPerLeg = 420) {
+    await this.glide(points[0].x, points[0].y);
+    await this.wait(120);
+    await this.page.mouse.down();
+    await sleep(90);
+    for (const p of points.slice(1)) await this.glide(p.x, p.y, msPerLeg);
+    await sleep(90);
+    await this.page.mouse.up();
+  }
+
+  /** Type into a field of the game, one character at a time. */
+  async type(selector, text) {
+    const field = this.$(selector);
+    await this.tap(field, 350);
+    await this.studio('hidePointer'); // the finger is on the keyboard now, not over the words
+    await field.press('ControlOrMeta+a');
+    await field.press('Backspace');
+    await this.wait(300);
+    await field.pressSequentially(text, { delay: REHEARSE ? 10 : 260 });
+    await this.wait(500);
+  }
+
+  /** Draw outlines around elements of the game. Call with nothing to remove them. */
+  async mark(...selectors) {
+    const boxes = [];
+    for (const s of selectors) {
+      const box = await (typeof s === 'string' ? this.$(s).first() : s).boundingBox();
+      if (!box) throw new Error(`cannot outline ${s}`);
+      const pad = 7;
+      boxes.push({ x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 });
+    }
+    await this.studio('mark', boxes);
+  }
+
+  /** Scroll the open panel smoothly to `top` pixels (or to its end with Infinity). */
+  async scrollPanel(top, ms = 900) {
+    await this.$('.panel-body').evaluate((el, to) => window.__glideScroll(el, to), top === Infinity ? 1e6 : top);
+    await this.wait(ms);
+  }
+
+  // ── waiting for the game ──
+
+  async waitFor(selector, timeout = 12000) {
+    await this.$(selector).first().waitFor({ state: 'visible', timeout });
+  }
+
+  async waitGone(selector, timeout = 12000) {
+    await this.$(selector).first().waitFor({ state: 'hidden', timeout });
+  }
+
+  /** Wait until `fn(window.__triki, arg)` is true inside the game. */
+  async until(fn, arg, timeout = 15000) {
+    const end = Date.now() + timeout;
+    for (;;) {
+      if (await this.game(fn, arg)) return;
+      if (Date.now() > end) throw new Error(`waited too long for: ${fn.toString().slice(0, 120)}`);
+      await sleep(100);
+    }
+  }
+
+  /** Wait for a dialog with this title. */
+  async dialog(title, timeout = 12000) {
+    await this.frame.locator('.dialog h2', { hasText: title }).first().waitFor({ state: 'visible', timeout });
+    await this.hold(350); // its pop-in animation
+  }
+
+  /** Tap a button of the open dialog (the first one, or the one with this label) and wait for it to close. */
+  async closeDialog(label, after = 700) {
+    const buttons = this.$('.dialog-buttons .btn');
+    const button = label ? buttons.filter({ hasText: label }).first() : buttons.first();
+    // Wait for this very dialog to go. Counting the dialogs on screen is not enough:
+    // the game may open the next one the moment this one is gone.
+    const own = await button.evaluateHandle((el) => el.closest('.backdrop'));
+    await this.tap(button, 0);
+    await this.frame.waitForFunction((el) => !el || !el.isConnected, own, { timeout: 5000 });
+    await own.dispose();
+    await this.wait(after);
+  }
+
+  // ── preparing a scene (done while the chapter card hides the phone) ──
+
+  /** Load the game. It stops on its title screen. */
+  async boot(seed = 1) {
+    await this.studio('load', `${this.origin}/index.html?seed=${seed}`);
+    await this.waitFor('#btn-start', 20000);
+    await this.game((t) => {
+      // A browser keeps a page silent until its first touch, so the game would miss the sound
+      // of the first tap after every reload. This Chrome is started without that rule.
+      t.app.sfx.unlock();
+      // note when the game saves and redraws (see clearOfRedraw)
+      const tick = t.store.tick.bind(t.store);
+      t.store.tick = () => {
+        window.__tickAt = performance.now();
+        return tick();
+      };
+    });
+  }
+
+  /**
+   * Put the game's clock at hh:mm:ss, `day` days after the day the recording
+   * started, and make the pet's own life wait: the event of the current
+   * two-hour slot is marked as used (and of `skipSlots` more slots after it),
+   * so nothing unplanned walks into the take.
+   */
+  async setClock(hh, mm, day = 0, ss = 0, skipSlots = 0) {
+    await this.game(
+      (t, a) => {
+        const s = t.store.save;
+        const want = new Date(a.base);
+        want.setDate(want.getDate() + a.day);
+        want.setHours(a.hh, a.mm, a.ss, 0);
+        s.timeOffset = want.getTime() - Date.now();
+        const now = t.store.now();
+        s.lastSeen = now;
+        s.lastSlot = Math.floor((now - new Date(now).getTimezoneOffset() * 60000) / 7200000) + a.skipSlots;
+        t.store.persist();
+      },
+      { hh, mm, ss, day, skipSlots, base: this.baseDay },
+    );
+  }
+
+  /** Reload the game and walk in from the title screen without showing it. */
+  async enterHome(seed = 1) {
+    await this.boot(seed);
+    await this.frame.evaluate(() => document.getElementById('btn-start').click());
+    await this.frame.locator('#ui[data-screen="home"]').waitFor({ timeout: 15000 });
+    await this.hold(1600);
+  }
+
+  // ── keeping the game's state between runs ──
+
+  async snapshot(id) {
+    const data = await this.frame.evaluate((key) => {
+      const t = window.__triki;
+      t.store.persist();
+      return { save: localStorage.getItem(key), now: t.store.now() };
+    }, SAVE_KEY);
+    writeFileSync(join(STATE, `${id}.json`), JSON.stringify({ ...data, baseDay: this.baseDay }));
+  }
+
+  /** Bring back the state saved before chapter `id`, with the game's clock where it was. */
+  async restore(id) {
+    const file = join(STATE, `${id}.json`);
+    if (!existsSync(file)) throw new Error(`no saved state for chapter "${id}": do one complete run first`);
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    this.baseDay = data.baseDay;
+    await this.boot();
+    if (!data.save) return;
+    await this.frame.evaluate(
+      ([text, now]) => {
+        const t = window.__triki;
+        const save = JSON.parse(text);
+        save.timeOffset = now - Date.now();
+        t.store.save = save;
+        t.store.persist();
+      },
+      [data.save, data.now],
+    );
+  }
+}
+
+// ─────────── main ───────────
+
+async function main() {
+  const ffmpeg = REHEARSE ? null : findFfmpeg();
+  for (const dir of [WORK, SEGMENTS, STATE, REHEARSAL]) mkdirSync(dir, { recursive: true });
+  if (REHEARSE) {
+    rmSync(REHEARSAL, { recursive: true, force: true });
+    mkdirSync(REHEARSAL, { recursive: true });
+  }
+
+  const ids = CHAPTERS.map((c) => c.id);
+  let wanted = ids;
+  if (flags.only) wanted = flags.only.split(',');
+  else if (flags.from) wanted = ids.slice(ids.indexOf(flags.from));
+  for (const id of wanted) if (!ids.includes(id)) throw new Error(`unknown chapter "${id}". Chapters: ${ids.join(', ')}`);
+  const partial = wanted.length < ids.length;
+
+  if (flags['no-build'] !== 'true' || !existsSync(join(DIST, 'index.html'))) {
+    log('building the game…');
+    run(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], 'the build');
+  }
+
+  const { server, origin } = await serve();
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: flags.headed !== 'true',
+    args: ['--autoplay-policy=no-user-gesture-required'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: WIDTH, height: HEIGHT },
+    deviceScaleFactor: 1,
+    hasTouch: true,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+  });
+  const page = await context.newPage();
+  const d = new Director(page, origin);
+  await context.exposeBinding('__trikiSound', (_source, piece) => {
+    d.sound.push(piece);
+  });
+  await context.addInitScript(`if (window.top !== window) { (${tapSound.toString()})(); window.__glideScroll = ${glideScroll.toString()}; }`);
+  // The same "random" choices on every run (which card goes where, what the pet
+  // says), so a chapter that is filmed again looks like it did in the rehearsal.
+  await context.addInitScript(() => {
+    if (window.top === window) return;
+    let a = (Number(new URLSearchParams(location.search).get('seed')) || 1) * 2654435761;
+    Math.random = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  });
+
+  page.on('console', (m) => {
+    if (m.type() === 'error') d.problems.push(`console: ${m.text()} (${m.location().url})`);
+  });
+  page.on('pageerror', (e) => d.problems.push(`pageerror: ${e.message}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) d.problems.push(`http ${r.status()}: ${r.url()}`);
+  });
+
+  await page.goto(`${origin}/__studio/studio.html`);
+  await page.evaluate(() => document.fonts.ready);
+  await d.studio('setToc', CHAPTERS.map((c) => c.short ?? c.title));
+  d.baseDay = await page.evaluate(() => {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  });
+
+  const coverOf = (i) => ({ num: String(i + 1), title: CHAPTERS[i].title });
+  const segment = (name, ext = 'mp4') => join(SEGMENTS, `${name}.${ext}`);
+  const report = [];
+  let failed = null;
+  /** Index of the chapter that was played last. */
+  let played = partial ? -2 : -1;
+
+  /** Film (or just play) one stretch of the video: NAME.mp4, NAME.wav and NAME.json (its length and captions). */
+  const take = async (name, body) => {
+    const camera = REHEARSE ? null : await film(page, ffmpeg, segment(name));
+    const started = Date.now();
+    d.sound = [];
+    d.downs = [];
+    d.captions = d.hidden ? [] : [{ at: started, text: d.shown }];
+    let ok = false;
+    try {
+      await body();
+      ok = true;
+    } finally {
+      if (camera) {
+        const r = await camera.stop();
+        if (ok) {
+          await sleep(120); // sound that was still on its way
+          const { wav, peak } = soundTrack(d.sound, r.zero, r.seconds);
+          writeFileSync(segment(name, 'wav'), wav);
+          const captions = d.captions.map((c) => ({ t: Math.max(0, (c.at - r.zero) / 1000), text: c.text }));
+          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions }));
+          // a check of the timing: how long after a tap its sound begins (to within one 21 ms piece)
+          const lags = d.downs
+            .map((down) => d.sound.find((piece) => piece.at > down - 40 && piece.at < down + 250))
+            .map((piece, i) => (piece ? piece.at - d.downs[i] : null))
+            .filter((lag) => lag !== null)
+            .sort((a, b) => a - b);
+          const lag = lags.length ? `, ${lags.length} of ${d.downs.length} taps heard, ${Math.round(lags[lags.length >> 1])} ms after the tap` : '';
+          report.push(
+            `${name.padEnd(12)} ${r.seconds.toFixed(1).padStart(6)} s   ${(r.pictures / r.seconds).toFixed(1).padStart(4)} pictures/s   sound: ${d.sound.length ? `${((d.sound.length * 1024) / RATE).toFixed(1)} s, peak ${peak.toFixed(2)}${lag}` : 'none'}`,
+          );
+        }
+      } else {
+        report.push(`${name.padEnd(12)} ${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s (rehearsal pace)`);
+      }
+    }
+  };
+
+  try {
+    // ── opening card ──
+    if (!partial) {
+      await d.boot();
+      await d.studio('setChapter', 0, CHAPTERS.length, CHAPTERS[0].title);
+      await d.caption(CHAPTERS[0].sub ?? '');
+      await d.studio('cover', true, coverOf(0));
+      await d.card(true, OPENING_CARD);
+      await sleep(700);
+      await take('00-opening', async () => {
+        await d.wait(4200);
+        await d.card(false);
+        await d.wait(900);
+      });
+    }
+
+    for (const [i, chapter] of CHAPTERS.entries()) {
+      if (!wanted.includes(chapter.id)) continue;
+      log(`chapter ${i + 1}/${CHAPTERS.length}: ${chapter.id}`);
+      d.chapter = `${String(i + 1).padStart(2, '0')}-${chapter.id}`;
+      d.shots = 0;
+
+      // The state this chapter starts from: what the chapter before it left behind,
+      // or, when that one is not played now, what an earlier run saved.
+      if (played !== i - 1) await d.restore(chapter.id);
+      else if (!REHEARSE || !partial) await d.snapshot(chapter.id);
+      played = i;
+
+      await d.studio('setChapter', i, CHAPTERS.length, chapter.title);
+      if (d.shown !== (chapter.sub ?? '')) await d.caption(chapter.sub ?? '');
+      await d.studio('cover', true, coverOf(i));
+      await d.studio('mark', []);
+      await d.studio('hidePointer');
+      await sleep(450);
+      if (REHEARSE) await page.screenshot({ path: join(REHEARSAL, `${d.chapter}-00.png`) });
+
+      await take(d.chapter, async () => {
+        const shown = Date.now();
+        await chapter.setup?.(d);
+        // the card stays long enough to be read, however quick the preparation was
+        const left = readingMs(`${chapter.title}${chapter.sub ?? ''}`) * 0.75 * d.pace - (Date.now() - shown);
+        if (left > 0) await sleep(left);
+        d.readUntil = 0;
+        await d.studio('cover', false);
+        await d.wait(700);
+
+        await chapter.run(d);
+
+        await d.read();
+        await d.wait(500);
+        await d.studio('mark', []);
+        await d.studio('hidePointer');
+        const next = CHAPTERS[i + 1];
+        if (next) {
+          await d.studio('setChapter', i + 1, CHAPTERS.length, next.title);
+          await d.caption(next.sub ?? '');
+          await d.studio('cover', true, coverOf(i + 1));
+        } else {
+          await d.card(true, CLOSING_CARD);
+        }
+        await d.wait(650);
+      });
+    }
+
+    // ── closing card ── (the last chapter ends by showing it, so it is filmed whenever that chapter is)
+    if (wanted.includes(CHAPTERS.at(-1).id)) {
+      await take('99-closing', async () => {
+        await d.wait(5200);
+      });
+    }
+  } catch (err) {
+    failed = err;
+    const shot = join(WORK, 'failure.png');
+    await page.screenshot({ path: shot }).catch(() => undefined);
+    console.error(`\nFAILED in ${d.chapter ?? 'the opening'}: ${err?.stack ?? err}\nscreenshot: ${shot}`);
+  }
+
+  await browser.close();
+  server.close();
+
+  log(`\n${report.join('\n')}`);
+  if (d.problems.length > 0) log(`\nPROBLEMS in the browser (${d.problems.length}):\n${[...new Set(d.problems)].slice(0, 12).join('\n')}`);
+  if (failed) process.exit(1);
+  if (REHEARSE) {
+    log(`\nrehearsal passed. Screenshots of every caption: ${REHEARSAL}`);
+    return;
+  }
+
+  // ── join the chapters, add the sound, write the subtitle file ──
+  const names = ['00-opening', ...CHAPTERS.map((c, i) => `${String(i + 1).padStart(2, '0')}-${c.id}`), '99-closing'];
+  const missing = names.filter((n) => !['mp4', 'wav', 'json'].every((ext) => existsSync(segment(n, ext))));
+  if (missing.length > 0) throw new Error(`these chapters have not been filmed yet: ${missing.join(', ')}`);
+
+  const quoted = (file) => `file '${file.replaceAll("'", "'\\''")}'`;
+  const pictures = join(WORK, 'pictures.txt');
+  const sounds = join(WORK, 'sounds.txt');
+  writeFileSync(pictures, names.map((n) => quoted(segment(n))).join('\n'));
+  writeFileSync(sounds, names.map((n) => quoted(segment(n, 'wav'))).join('\n'));
+
+  const marks = [];
+  const starts = [];
+  let at = 0;
+  for (const name of names) {
+    const info = JSON.parse(readFileSync(segment(name, 'json'), 'utf8'));
+    starts.push(at);
+    for (const c of info.captions) marks.push({ t: at + c.t, text: c.text });
+    at += info.seconds;
+  }
+  const total = at;
+  const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const chapterLines = CHAPTERS.map((c, i) => `${clock(starts[i + 1])}  ${i + 1}. ${c.title}`);
+
+  // chapter marks inside the file, for players that show them
+  const meta = join(WORK, 'chapters.ffmeta');
+  writeFileSync(
+    meta,
+    [
+      ';FFMETADATA1',
+      'title=TRI-KI 牙齒居民生活日記：遊戲功能操作介紹',
+      ...CHAPTERS.flatMap((c, i) => [
+        '[CHAPTER]',
+        'TIMEBASE=1/1000',
+        `START=${Math.round((i === 0 ? 0 : starts[i + 1]) * 1000)}`,
+        `END=${Math.round((i === CHAPTERS.length - 1 ? total : starts[i + 2]) * 1000)}`,
+        `title=${i + 1}. ${c.title}`,
+      ]),
+    ].join('\n'),
+  );
+
+  mkdirSync(dirname(OUT), { recursive: true });
+  run(
+    ffmpeg,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'concat', '-safe', '0', '-i', pictures,
+      '-f', 'concat', '-safe', '0', '-i', sounds,
+      '-i', meta,
+      '-map', '0:v', '-map', '1:a', '-map_metadata', '2', '-map_chapters', '2',
+      '-c:v', 'copy',
+      '-af', `volume=${SOUND_GAIN_DB}dB,alimiter=limit=0.89:level=disabled`,
+      '-c:a', 'aac', '-b:a', '160k', '-ar', String(RATE), '-ac', '2',
+      '-metadata:s:a:0', 'language=zho', '-movflags', '+faststart', OUT,
+    ],
+    'joining the chapters',
+  );
+
+  const base = OUT.replace(/\.mp4$/, '');
+  const subtitles = join(dirname(OUT), 'subtitles', `${base.slice(dirname(OUT).length + 1)}.zh-TW.srt`);
+  mkdirSync(dirname(subtitles), { recursive: true });
+  writeFileSync(subtitles, srt(marks, total));
+  writeFileSync(`${base}.chapters.txt`, `${chapterLines.join('\n')}\n`);
+
+  const real = duration(ffmpeg, OUT);
+  log(`\n${chapterLines.join('\n')}`);
+  log(`\nvideo:     ${OUT}\n           ${Math.floor(real / 60)} min ${Math.round(real % 60)} s, ${(statSync(OUT).size / 1e6).toFixed(1)} MB`);
+  log(`subtitles: ${subtitles}`);
+  log(`chapters:  ${base}.chapters.txt`);
+}
+
+main().catch((err) => {
+  console.error(err?.stack ?? err);
+  process.exit(1);
+});

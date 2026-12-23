@@ -7,6 +7,9 @@ playwright-report/
 *.log
 .DS_Store
 
+# the walkthrough video made by `npm run demo:video` (large; make it again instead)
+video/
+
 # client-provided originals and the proposal stay out of the (public) repository
 source-assets/
 .env

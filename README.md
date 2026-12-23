@@ -8,6 +8,89 @@
 - 直式畫面，手機、平板、電腦的瀏覽器都能玩。
 - 建置後是一個靜態資料夾（約 4.5 MB），放到任何靜態主機的任何路徑都能執行。
 
+<p align="center">
+  <img src="docs/images/hero.png" alt="TRI-KI 的畫面：領養牙齒居民、小屋、刷牙、找碴小遊戲、商店" width="900">
+</p>
+
+## 影片
+
+<p align="center">
+  <a href="docs/videos/triki-walkthrough-720p.mp4">
+    <img src="docs/images/walkthrough-poster.jpg" alt="功能操作介紹影片（點圖開啟）" width="720">
+  </a>
+</p>
+
+**功能操作介紹影片**：約 11 分 40 秒、14 章，從領養一直介紹到設定。**點上面的圖片**會開啟 GitHub 的影片頁，可以直接播放（第一次載入約 14 MB）。每一步的說明文字直接顯示在畫面右側，不需要另外開字幕。
+
+| 章 | 內容 | 章 | 內容 |
+| --- | --- | --- | --- |
+| 00:05 · 1 | 開始遊戲與領養 | 05:16 · 7 | 他自己的生活 |
+| 01:00 · 2 | 認識小屋 | 06:02 · 8 | 生活日記與牙齒小報 |
+| 02:05 · 3 | 照護：刷牙 | 06:38 · 9 | 任務 |
+| 02:49 · 4 | 照護：牙線與診所 | 07:25 · 10 | 小遊戲 |
+| 03:44 · 5 | 商店與餵食 | 08:49 · 11 | 收藏圖鑑 |
+| 04:36 · 6 | 等級與親密度 | 09:20 · 12 | 晚上睡覺 |
+| | | 09:53 · 13 | 離線與歡迎回來 |
+| | | 10:28 · 14 | 設定與展示工具 |
+
+另外有一支[**驗證影片**的範例](docs/videos/verify-tap-across-panel-redraw-720p.mp4)（約 1 分 26 秒）：修好「在商店買東西時，面板重畫會吃掉玩家按下的那一下」這個 bug 後錄的短片，每一項檢查都直接問遊戲當下的狀態。這套做法見「[驗證影片](#驗證影片)」。
+
+> 這兩支影片是 2026-12-23 用 `npm run demo:video` 實際操作遊戲錄成的，沒有另外合成畫面，放在儲存庫裡的是壓成 720p 的版本。之後遊戲的介面或文字改了，影片就會和實際畫面不同，要依「[操作介紹影片](#操作介紹影片)」一節重錄。
+
+## 畫面導覽
+
+以下畫面都是從上面的操作介紹影片裡截出來的，手機直式畫面。部分圖示與文字是暫用內容（見文末「MVP 的預設決定與待確認事項」）。
+
+### 領養與小屋
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/images/01-title.png" alt="標題畫面"><br>標題畫面</td>
+    <td align="center" width="25%"><img src="docs/images/02-adopt.png" alt="領養"><br>從三位牙齒居民中領養一位、取名字</td>
+    <td align="center" width="25%"><img src="docs/images/03-home.png" alt="小屋"><br>小屋：角色會走動、眨眼、說話；上方是四項數值</td>
+    <td align="center" width="25%"><img src="docs/images/18-night.png" alt="夜晚"><br>晚上 22:00 到隔天 06:30 會上床睡覺</td>
+  </tr>
+</table>
+
+### 照護：刷牙、牙線、診所
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/images/brushing.gif" alt="刷牙小遊戲的動畫"><br>拖曳牙刷，清掉牙菌斑</td>
+    <td align="center" width="25%"><img src="docs/images/06-brush-done.png" alt="刷牙完成"><br>刷完會得到獎勵和一則衛教小知識</td>
+    <td align="center" width="25%"><img src="docs/images/07-clinic.png" alt="診所"><br>牙齒有小裂痕、快蛀牙等狀況，要去診所</td>
+    <td align="center" width="25%"><img src="docs/images/08-shop.png" alt="商店"><br>商店：九種食物，甜食讓心情變好但牙齒會變髒</td>
+  </tr>
+</table>
+
+### 他自己的生活與成長
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/images/10-outing.png" alt="外出"><br>他會自己吃飯、出門、遇到事情</td>
+    <td align="center" width="25%"><img src="docs/images/19-welcome-back.png" alt="歡迎回來"><br>離線期間發生的事，下次開啟時整理給玩家看</td>
+    <td align="center" width="25%"><img src="docs/images/09-level-up.png" alt="升級"><br>經驗值夠了就升級，親密度到門檻有紀念事件</td>
+    <td align="center" width="25%"><img src="docs/images/11-diary.png" alt="生活日記"><br>生活日記與每天一則「牙齒小報」</td>
+  </tr>
+</table>
+
+### 任務、小遊戲、收藏
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/images/12-tasks.png" alt="任務"><br>每日與每週任務</td>
+    <td align="center" width="25%"><img src="docs/images/memory-game.gif" alt="牙齒記憶大考驗的動畫"><br>小遊戲「牙齒記憶大考驗」（翻牌配對）</td>
+    <td align="center" width="25%"><img src="docs/images/16-spot-the-difference.png" alt="牙齒找碴王"><br>小遊戲「牙齒找碴王」（找出五個不同處）</td>
+    <td align="center" width="25%"><img src="docs/images/17-collection.png" alt="收藏圖鑑"><br>收藏圖鑑：14 件物品，由事件與任務取得</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/13-task-reward.png" alt="任務獎勵"><br>完成任務會得到金幣、經驗值或收藏品</td>
+    <td align="center"><img src="docs/images/14-minigames.png" alt="小遊戲選單"><br>小遊戲選單，每個小遊戲每天的獎勵次數有上限</td>
+    <td align="center"><img src="docs/images/20-settings.png" alt="設定與展示工具"><br>設定面板最下方是「展示工具（給大人用）」：快轉時間、預覽狀態、調整數值、觸發事件</td>
+    <td></td>
+  </tr>
+</table>
+
 ## 儲存庫與素材權利
 
 這個 GitHub 儲存庫是**公開的**（2026-12-23 由專案負責人決定維持公開）。因此：
@@ -97,7 +180,8 @@ tests/e2e/              瀏覽器自動化測試
 tools/                  產生圖檔與字型的工具、手動檢查用的腳本
 tools/demo-video/       錄製操作介紹影片與驗證影片的工具（見「操作介紹影片」「驗證影片」）
 tools/demo-video/verify/  每一次改動的驗證短片腳本
-video/                  錄好的影片（不進版本控制）
+video/                  錄好的原始影片（1080p，不進版本控制）
+docs/                   README 用的畫面截圖、動畫，以及壓成 720p 的影片
 source-assets/client/   客戶原始檔（不進版本控制）
 .github/workflows/      自動測試與部署（CI/CD，見「建置與部署」）
 .claude/skills/         給 Claude Code 用的工作流程說明（見「驗證影片」）
@@ -426,7 +510,7 @@ npm run deploy         # 建置後上傳 dist/（不會先跑瀏覽器測試）
 
 | 項目 | 來源 | 授權 | 備註 |
 | --- | --- | --- | --- |
-| 角色、特效、Logo、小屋（`public/assets/client/`）、分頁小圖示（`public/favicon.svg`） | 客戶提供 | 客戶所有，保留所有權利 | 隨公開儲存庫可被看見，但不得另作他用 |
+| 角色、特效、Logo、小屋（`public/assets/client/`）、分頁小圖示（`public/favicon.svg`），以及拍到這些圖的 `docs/` 截圖與影片 | 客戶提供 | 客戶所有，保留所有權利 | 隨公開儲存庫可被看見，但不得另作他用 |
 | 暫用圖（`public/assets/temp/`）、介面圖示（`src/ui/icons.ts`） | 開發端為本專案製作 | 隨專案交付 | 預期由正式素材取代 |
 | 食物與物品圖示 | 各裝置系統內建的表情符號字型 | 由各系統提供，檔案不在專案內 | 暫用 |
 | 字型 jf open 粉圓（Huninn）v1.003 | justfont，<https://github.com/justfont/Huninn> | SIL Open Font License 1.1 | 授權全文在 `public/fonts/OFL.txt`；專案內是取子集後的修改版 |

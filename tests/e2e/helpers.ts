@@ -55,6 +55,25 @@ export function game<R, A = null>(page: Page, fn: (t: Triki, arg: A) => R | Prom
 }
 
 /**
+ * Stop the fake clock from running in real time: from here on, game time only
+ * moves when `run()` moves it. The clock otherwise keeps ticking, so a test that
+ * counts on a short stretch of game time (a pet eats for 3.3 seconds, six pokes
+ * must fall within 2.6 seconds) fails on a slow computer. While the clock is
+ * stopped, Playwright's own `locator.click()` cannot be used (it waits for a
+ * frame that never comes); click with the mouse instead, see `tapOn()`.
+ */
+export async function freezeClock(page: Page): Promise<void> {
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
+}
+
+/** A tap in the middle of an element, with the mouse (works while the clock is frozen). */
+export async function tapOn(page: Page, selector: string): Promise<void> {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`${selector} is not on the screen`);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/**
  * Let the game run for `ms` of its own time, then let CSS animations settle.
  *
  * CSS animations and transitions follow real time, not the fake clock. The wait

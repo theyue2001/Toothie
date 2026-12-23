@@ -118,7 +118,10 @@ export class Sfx {
         this.master.gain.value = 0.9;
         this.master.connect(this.ctx.destination);
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // 'suspended' until the first touch. An iPhone also stops the sound (and
+      // reports 'interrupted') after a phone call or a visit to another app.
+      const state: string = this.ctx.state;
+      if (state !== 'running' && state !== 'closed') void this.ctx.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
     }

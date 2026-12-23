@@ -64,5 +64,10 @@ window.addEventListener('resize', () => {
   resizeTimer = window.setTimeout(() => resizeGame(game, stageH), 60);
 });
 
+// On an iPhone or iPad the on-screen keyboard pushes the page up to show the
+// name field, and can leave it pushed up after the keyboard closes. The game
+// never scrolls, so putting the page back at the top is always right.
+document.addEventListener('focusout', () => window.scrollTo(0, 0));
+
 // A handle for the automated browser tests and for debugging in the console.
 (window as unknown as { __triki: unknown }).__triki = { store, app, game, bus };

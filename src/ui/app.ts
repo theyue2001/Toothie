@@ -79,7 +79,12 @@ export class App {
     root.dataset.screen = 'loading';
 
     sfx.enabled = store.save.settings.sound;
-    root.addEventListener('pointerdown', () => sfx.unlock(), { capture: true });
+    // Browsers only start sound from a touch, click or key press, and they do not
+    // agree on which event counts (on an iPhone it is the end of a touch, not the
+    // start). So every one of them tries; once sound is running this does nothing.
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) {
+      document.addEventListener(type, () => sfx.unlock(), { capture: true, passive: true });
+    }
     root.addEventListener('click', (ev) => {
       const target = ev.target as Element | null;
       if (target?.closest('button')) sfx.play('tap', 40);

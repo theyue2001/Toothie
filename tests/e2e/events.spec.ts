@@ -43,6 +43,7 @@ test('the pet goes out, can be called home, and brings back a story', async ({ p
   await expect(page.locator('.toast')).toContainText('出門了');
   expect((await snapshot(page)).screen).toBe('home');
   await page.locator('.panel-close').click();
+  await run(page, 400); // the panel slides away
 
   await page.locator('.outcard .btn').click();
   await run(page, 6000, 500);

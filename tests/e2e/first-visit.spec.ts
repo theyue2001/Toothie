@@ -1,4 +1,4 @@
-import { boot, expect, run, snapshot, test } from './helpers';
+import { boot, expect, reopen, run, runUntil, snapshot, test } from './helpers';
 
 test('a new player adopts a tooth resident and is shown around', async ({ page }) => {
   await boot(page);
@@ -19,6 +19,8 @@ test('a new player adopts a tooth resident and is shown around', async ({ page }
   await expect(page.locator('.hero-card[data-hero="molar"]')).toHaveClass(/is-chosen/);
   await page.locator('#pet-name').fill('阿牙');
   await page.locator('#btn-adopt').click();
+  // the pet's pictures load, then the walkthrough starts half a second later
+  await runUntil(page, () => page.locator('.tut-card').isVisible());
 
   // the walkthrough has four steps
   await expect(page.locator('.tut-card')).toBeVisible();
@@ -35,7 +37,7 @@ test('a new player adopts a tooth resident and is shown around', async ({ page }
   expect(s.coins).toBeGreaterThan(0);
 
   // the save survives a reload, and the walkthrough is not shown again
-  await page.reload();
+  await reopen(page);
   await expect(page.locator('#btn-start')).toHaveText('繼續遊戲');
   await expect(page.locator('.title-foot')).toContainText('阿牙');
   await page.locator('#btn-start').click();
@@ -60,7 +62,7 @@ test('a welcome present arrives a little after moving in', async ({ page }) => {
   await page.locator('#btn-start').click();
   await page.locator('.intro-skip').click();
   await page.locator('#btn-adopt').click();
-  await expect(page.locator('.tut-card')).toBeVisible();
+  await runUntil(page, () => page.locator('.tut-card').isVisible());
   await page.locator('#btn-tut-skip').click();
   await run(page, 1000);
   expect((await snapshot(page)).items).toEqual([]);

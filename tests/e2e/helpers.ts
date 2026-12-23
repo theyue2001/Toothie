@@ -8,8 +8,10 @@ import type { App } from '../../src/ui/app';
  *
  * Every test starts with a fixed date and time (Playwright's fake clock), so
  * the simulation behaves the same on every run. The game's timers and its
- * animation loop follow that clock; CSS animations do not, which is why
- * `run()` also waits a moment in real time.
+ * animation loop follow that clock, and the clock is stopped as soon as the
+ * game is open: game time moves only when `run()` moves it, however fast or
+ * slow the computer is (`reopen()` lets it run while the page reloads). CSS animations follow real time instead, which is why
+ * `run()` also waits for them.
  */
 
 /** The debugging handle the game puts on `window` (see src/main.ts). */
@@ -47,6 +49,18 @@ export async function boot(page: Page, iso = MORNING): Promise<void> {
   await page.clock.install({ time: new Date(iso) });
   await page.goto('./');
   await page.locator('#btn-start').waitFor();
+  await freezeClock(page);
+}
+
+/**
+ * Reload the page, as a player closing and opening the game again. The game
+ * cannot start while the clock is stopped, so the clock runs while it loads.
+ */
+export async function reopen(page: Page): Promise<void> {
+  await page.clock.resume();
+  await page.reload();
+  await page.locator('#btn-start').waitFor();
+  await freezeClock(page);
 }
 
 /** Run `fn` inside the page with the game's debugging handle. */
@@ -56,21 +70,13 @@ export function game<R, A = null>(page: Page, fn: (t: Triki, arg: A) => R | Prom
 
 /**
  * Stop the fake clock from running in real time: from here on, game time only
- * moves when `run()` moves it. The clock otherwise keeps ticking, so a test that
- * counts on a short stretch of game time (a pet eats for 3.3 seconds, six pokes
- * must fall within 2.6 seconds) fails on a slow computer. While the clock is
- * stopped, Playwright's own `locator.click()` cannot be used (it waits for a
- * frame that never comes); click with the mouse instead, see `tapOn()`.
+ * moves when `run()` moves it. Left running, the clock follows real time, and on
+ * a slow computer (CI draws every frame in software) a test that counts on a
+ * short stretch of game time fails: the pet has finished eating, an outing is
+ * already over, six pokes no longer fall within 2.6 seconds. `boot()` calls it.
  */
 export async function freezeClock(page: Page): Promise<void> {
   await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
-}
-
-/** A tap in the middle of an element, with the mouse (works while the clock is frozen). */
-export async function tapOn(page: Page, selector: string): Promise<void> {
-  const box = await page.locator(selector).boundingBox();
-  if (!box) throw new Error(`${selector} is not on the screen`);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
 /**
@@ -96,6 +102,19 @@ export async function run(page: Page, ms: number, settle = 300): Promise<void> {
   }
 }
 
+/**
+ * Run the game a little at a time until `done()` holds. For steps that wait on
+ * real time as well as game time, such as loading the pet's pictures after
+ * adoption: a fixed `run()` can end before the pictures arrive.
+ */
+export async function runUntil(page: Page, done: () => Promise<boolean>, maxMs = 10_000): Promise<void> {
+  for (let t = 0; t < maxMs; t += 100) {
+    if (await done()) return;
+    await run(page, 100, 50);
+  }
+  if (!(await done())) throw new Error(`still waiting after ${maxMs} ms of game time`);
+}
+
 export interface StartOptions {
   iso?: string;
   hero?: HeroId;
@@ -117,7 +136,7 @@ export async function startWithPet(page: Page, opts: StartOptions = {}): Promise
     },
     { hero: opts.hero ?? ('heart' as HeroId), name: opts.name ?? '糰子', gift: opts.gift ?? false },
   );
-  await page.reload();
+  await reopen(page);
   await page.locator('#btn-start').click();
   await expect(page.locator('#ui')).toHaveAttribute('data-screen', 'home');
   await run(page, 1500);

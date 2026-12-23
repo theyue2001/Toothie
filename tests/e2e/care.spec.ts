@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { closeDialog, expect, freezeClock, game, run, snapshot, stageToPage, startWithPet, tapOn, tapPet, test } from './helpers';
+import { closeDialog, expect, game, run, snapshot, stageToPage, startWithPet, tapPet, test } from './helpers';
 
 /** Where the big pet stands in the brushing close-up (stage units). */
 function brushTarget(page: Page): Promise<{ x: number; y: number; w: number; h: number }> {
@@ -37,9 +37,6 @@ async function scrub(page: Page, until: number): Promise<void> {
 
 test('petting makes friends; poking again and again makes it cross', async ({ page }) => {
   await startWithPet(page);
-  // Being cross depends on six taps within 2.6 seconds of game time; keep game
-  // time from running ahead on a slow computer.
-  await freezeClock(page);
   const before = await snapshot(page);
   await tapPet(page);
   await run(page, 1200);
@@ -111,7 +108,6 @@ test('a snack is still bought when the finger is down while the game redraws the
   await page.locator('[data-nav="shop"]').click();
   const apple = page.locator('[data-food="apple"]');
   await apple.waitFor();
-  await freezeClock(page); // the pet eats for 3.3 s of game time; do not let a slow computer use it up
   await countChanges(page);
 
   // finger down on the apple ...
@@ -134,7 +130,6 @@ test('a redraw leaves untouched parts of the open panel alone, and updates the o
   await startWithPet(page);
   await page.locator('[data-nav="shop"]').click();
   await page.locator('[data-food="apple"]').waitFor();
-  await freezeClock(page);
   await game(page, () => {
     const el = document.querySelector('[data-food="apple"]') as unknown as { __mark?: boolean };
     el.__mark = true;
@@ -152,7 +147,7 @@ test('a redraw leaves untouched parts of the open panel alone, and updates the o
   await game(page, (t) => t.store.debugAddCoins(7));
   await run(page, 300);
   await expect(page.locator('.panel .note-coins')).toHaveText(String(coins + 7));
-  await tapOn(page, '[data-food="apple"]');
+  await page.locator('[data-food="apple"]').click();
   await run(page, 500);
   expect((await snapshot(page)).state).toBe('eating');
 });

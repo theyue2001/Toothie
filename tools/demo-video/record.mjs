@@ -1,16 +1,30 @@
-// Record the walkthrough video of the game ("操作介紹影片").
+// Record the walkthrough video of the game ("操作介紹影片"), or with --story a short film of
+// one feature or one fix (a verification clip).
 //
 // usage: node tools/demo-video/record.mjs [options]        (or: npm run demo:video -- [options])
 //
+//   --story=file      film this story instead of the walkthrough (story.mjs). A story is a file
+//                     that exports CHAPTERS, like tools/demo-video/verify/_template.mjs. Its video
+//                     goes to video/verify/<file name>.mp4, with <file name>.checks.txt beside it:
+//                     the checks the story made (d.check) and the code the game was built from.
 //   --rehearse        go through every step quickly without filming, saving a
 //                     screenshot at each caption. Do this first after changing the story.
+//   --at=commit       rehearse against the game as it was at that commit (HEAD, a1b2c3d, a1b2c3d~1)
+//                     instead of the working folder. Nothing is filmed and a d.check that fails
+//                     does not stop the run: at the end every check is listed as passed or
+//                     failed. This is how to see that a story can tell the code before a fix
+//                     (or without a feature) from the code with it.
 //   --only=id[,id]    film only these chapters again, then rebuild the video from all the
 //                     chapter files. Needs an earlier complete run (it starts from the game
 //                     state that run saved for the chapter).
 //   --from=id         film from this chapter to the end (same requirement)
-//   --no-build        reuse the copy of the game built by the last run
+//   --no-build        reuse the copy of the game built by the last run (it warns when the
+//                     game's code has changed since)
+//   --join            film nothing: put the video, the subtitle file and the lists together
+//                     again from the chapters filmed so far
 //   --headed          show the browser window while it works
-//   --out=path        where the finished video goes (default: video/triki-walkthrough.mp4)
+//   --out=path        where the finished video goes (default: video/triki-walkthrough.mp4,
+//                     or video/verify/<story>.mp4 with --story)
 //   --fps=30          frames per second of the video
 //
 // What comes out, next to each other:
@@ -19,6 +33,8 @@
 //   subtitles/<out>.zh-TW.srt the same captions as a subtitle file, for sites that take one.
 //                             It is in a folder of its own because many players load a subtitle
 //                             file that lies beside the video, and would show every caption twice.
+//
+// Only one recording runs at a time in this folder: a second one stops at once and says so.
 //
 // How it works: the game is built into .tools/work/demo-video/dist and served on a local
 // port. Chrome opens studio.html (1920 x 1080), which shows the game in a phone-sized frame
@@ -32,19 +48,15 @@
 
 import { chromium } from '@playwright/test';
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { CHAPTERS, CLOSING_CARD, OPENING_CARD } from './story.mjs';
+import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
 const WORK = join(ROOT, '.tools/work/demo-video');
-const DIST = join(WORK, 'dist');
-const SEGMENTS = join(WORK, 'segments');
-const STATE = join(WORK, 'state');
-const REHEARSAL = join(WORK, 'rehearsal');
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
@@ -60,9 +72,46 @@ const flags = Object.fromEntries(
     return i < 0 ? [a.replace(/^--/, ''), 'true'] : [a.slice(2, i), a.slice(i + 1)];
   }),
 );
-const REHEARSE = flags.rehearse === 'true';
+/** --at=commit: rehearse against the game as it was at that commit (its short name). */
+const AT = flags.at ? commitOf(flags.at) : null;
+const REHEARSE = flags.rehearse === 'true' || !!AT;
 const FPS = Number(flags.fps ?? 30);
-const OUT = resolve(ROOT, flags.out ?? 'video/triki-walkthrough.mp4');
+
+function commitOf(rev) {
+  const r = spawnSync('git', ['rev-parse', '--verify', '--quiet', '--short', `${rev}^{commit}`], { cwd: ROOT, encoding: 'utf8' });
+  if (r.status !== 0) {
+    console.error(`--at=${rev}: git knows no such commit`);
+    process.exit(1);
+  }
+  return r.stdout.trim();
+}
+
+/** The story that is filmed: the walkthrough, or with --story a short one of its own. */
+const STORY_FILE = flags.story ? resolve(ROOT, flags.story) : join(HERE, 'story.mjs');
+const WALKTHROUGH = STORY_FILE === join(HERE, 'story.mjs');
+const STORY_NAME = basename(STORY_FILE).replace(/\.m?js$/, '');
+if (!existsSync(STORY_FILE)) {
+  console.error(`there is no story at ${STORY_FILE}`);
+  process.exit(1);
+}
+const {
+  CHAPTERS,
+  OPENING_CARD = null,
+  CLOSING_CARD = null,
+  /** The video's title, kept inside the file. */
+  TITLE = 'TRI-KI 牙齒居民生活日記：遊戲功能操作介紹',
+  /** The label beside the game's name on screen (the walkthrough says 功能操作介紹). */
+  BADGE = null,
+} = await import(pathToFileURL(STORY_FILE).href);
+
+/** Each story keeps its takes, saved states and rehearsal pictures apart from the others. */
+const TAKES = AT ? join(WORK, 'at', `${STORY_NAME}@${AT}`) : WALKTHROUGH ? WORK : join(WORK, 'stories', STORY_NAME);
+/** The built game that is played: the working folder's, or with --at that commit's. */
+const DIST = AT ? join(TAKES, 'dist') : join(WORK, 'dist');
+const SEGMENTS = join(TAKES, 'segments');
+const STATE = join(TAKES, 'state');
+const REHEARSAL = join(TAKES, 'rehearsal');
+const OUT = resolve(ROOT, flags.out ?? (WALKTHROUGH ? 'video/triki-walkthrough.mp4' : `video/verify/${STORY_NAME}.mp4`));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(...a);
@@ -77,6 +126,82 @@ function findFfmpeg() {
   throw new Error(
     'ffmpeg was not found. Install it once with:\n  npm install --prefix .tools/ffmpeg ffmpeg-static\nor set FFMPEG to the path of an ffmpeg program.',
   );
+}
+
+/** What the game is made of. A change anywhere else (tests, tools, documents) does not change the film. */
+const GAME_CODE = ['src', 'public', 'index.html', 'vite.config.ts'];
+
+/**
+ * Which code the game is built from: the commit, and whatever is changed on top of it.
+ * `text` is for people; `code` only tells whether the game's code is still the same.
+ */
+function sourceState() {
+  const git = (...args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const head = git('rev-parse', '--short', 'HEAD');
+  if (head.status !== 0) return { text: 'unknown (not a git checkout)', code: null };
+  const commit = head.stdout.trim();
+  const last = git('log', '-1', '--format=%h', '--', ...GAME_CODE).stdout.trim();
+  const changed = git('status', '--porcelain', '--', ...GAME_CODE)
+    .stdout.split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(3));
+  const edits = changed.length ? createHash('sha1').update(git('diff', 'HEAD', '--', ...GAME_CODE).stdout).digest('hex').slice(0, 12) : '';
+  return {
+    text: `commit ${commit}${last && last !== commit ? ` (the game's code last changed in ${last})` : ''}${changed.length ? ` plus uncommitted changes in ${changed.join(', ')}` : ''}`,
+    code: `${last}|${changed.join(',')}|${edits}`,
+  };
+}
+
+/** Build the game as it was at commit AT into DIST. (With the packages installed today.) */
+function buildAt() {
+  const tree = join(TAKES, 'source');
+  const packages = join(tree, 'node_modules');
+  const clear = () => {
+    if (existsSync(packages)) unlinkSync(packages); // a link to the project's own: take the link away, never follow it
+    rmSync(tree, { recursive: true, force: true });
+  };
+  clear();
+  mkdirSync(tree, { recursive: true });
+  const tar = spawnSync('git', ['archive', '--format=tar', AT], { cwd: ROOT, maxBuffer: 1 << 30 });
+  if (tar.status !== 0) throw new Error(`git archive ${AT} failed`);
+  if (spawnSync('tar', ['-x', '-C', tree], { input: tar.stdout }).status !== 0) throw new Error(`unpacking commit ${AT} failed`);
+  symlinkSync(join(ROOT, 'node_modules'), packages, 'dir');
+  const r = spawnSync(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], {
+    cwd: tree,
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  clear();
+  if (r.status !== 0) throw new Error(`building commit ${AT} failed (exit ${r.status})`);
+}
+
+/**
+ * One recording at a time in this folder. Two would build the game over each other, and two
+ * films made at once both stutter.
+ */
+function takeLock() {
+  const lock = join(WORK, 'recording.lock');
+  if (existsSync(lock)) {
+    const pid = Number(readFileSync(lock, 'utf8'));
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch (err) {
+      alive = err.code === 'EPERM';
+    }
+    if (alive && pid !== process.pid) {
+      throw new Error(`another recording is running in this folder (process ${pid}). Wait until it has finished, then run this again.`);
+    }
+  }
+  writeFileSync(lock, String(process.pid));
+  process.on('exit', () => {
+    try {
+      if (readFileSync(lock, 'utf8') === String(process.pid)) rmSync(lock);
+    } catch {
+      // already gone
+    }
+  });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
 }
 
 function run(bin, args, what) {
@@ -278,8 +403,20 @@ const srtTime = (s) => {
   return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
 };
 
-/** A long caption in two lines, broken after the punctuation mark nearest its middle. */
+/**
+ * A caption for the subtitle file. One that has a line break in it keeps it: the story's
+ * own, or the one studio.html put in so that both lines fit the card. Never an empty line,
+ * which in a subtitle file ends the caption. A caption that is one line on the card but
+ * long for a subtitle is broken after the punctuation mark nearest its middle.
+ */
 function twoLines(text) {
+  if (text.includes('\n')) {
+    return text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n');
+  }
   const chars = [...text];
   if (chars.length <= 22) return text;
   let best = -1;
@@ -296,8 +433,11 @@ function srt(marks, end) {
     const text = m.text.replace(/\*\*/g, '').trim();
     const until = marks[i + 1]?.t ?? end;
     const last = cues[cues.length - 1];
-    if (last && last.text === text && Math.abs(last.until - m.t) < 0.05) last.until = until;
-    else if (text && until - m.t > 0.2) cues.push({ from: m.t, until, text });
+    // the same caption going on (over the cut between two chapters, or under a card that came off)
+    if (last && last.text.replace(/\n/g, '') === text.replace(/\n/g, '') && Math.abs(last.until - m.t) < 0.05) {
+      last.until = until;
+      if (text.includes('\n')) last.text = text;
+    } else if (text && until - m.t > 0.2) cues.push({ from: m.t, until, text });
   }
   return cues.map((c, i) => `${i + 1}\n${srtTime(c.from)} --> ${srtTime(c.until - 0.04)}\n${twoLines(c.text)}\n`).join('\n');
 }
@@ -313,9 +453,10 @@ function duration(ffmpeg, file) {
 
 /**
  * Runs inside the game, as window.__glideScroll: scroll `el` to `goal` pixels
- * with an ease, one step per picture. (The browser's own smooth scrolling stops
- * half-way whenever the game redraws the open panel, which it does every five
- * seconds.)
+ * with an ease, one step per picture. (The browser's own smooth scrolling used to
+ * stop half-way when the game redrew the open panel, every five seconds. Since
+ * commit dd430d1 the game leaves the scroll alone, but this way the film does not
+ * depend on it, and the speed is ours to choose.)
  */
 function glideScroll(el, goal) {
   return new Promise((done, fail) => {
@@ -354,7 +495,19 @@ class Director {
     this.captions = [];
     /** What the caption card says now, and whether a full-screen card hides it. */
     this.shown = '';
+    /** The same caption as the story wrote it (the studio may put a line break into a long one). */
+    this.asked = '';
     this.hidden = false;
+    /** What d.check() has confirmed so far, and (only with --at, where a failure does not stop the run) what it has not. */
+    this.checks = [];
+    this.failed = [];
+    /** Captions whose line breaks are worth a look (found in a rehearsal). */
+    this.layout = [];
+  }
+
+  /** True in a rehearsal: for a story that has to wait differently when nothing is being filmed. */
+  get rehearsing() {
+    return REHEARSE;
   }
 
   get frame() {
@@ -390,9 +543,9 @@ class Director {
 
   /** Put a text in the caption card, and remember when: the subtitle file is made from these. */
   async caption(text, hint = null) {
-    await this.studio('caption', text, hint);
-    this.shown = text;
-    if (!this.hidden) this.captions.push({ at: Date.now(), text });
+    this.asked = text;
+    this.shown = (await this.studio('caption', text, hint)) ?? text;
+    if (!this.hidden) this.captions.push({ at: Date.now(), text: this.shown });
   }
 
   /** A full-screen card goes over everything (or comes off again). */
@@ -420,8 +573,35 @@ class Director {
         return Math.round(used - room);
       });
       if (over > 0) this.problems.push(`caption is ${over}px too tall for its card: ${text}`);
+      // a last line of a few characters looks like a mistake
+      const last = await this.page.evaluate(() => {
+        const p = document.getElementById('cap-text');
+        const size = parseFloat(getComputedStyle(p).fontSize);
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 1).sort((a, b) => a.top - b.top);
+        const rows = [];
+        for (const r of rects) {
+          const row = rows[rows.length - 1];
+          if (row && r.top - row.top < size * 0.5) {
+            row.left = Math.min(row.left, r.left);
+            row.right = Math.max(row.right, r.right);
+          } else rows.push({ top: r.top, left: r.left, right: r.right });
+        }
+        return rows.length > 1 ? Math.round((rows[rows.length - 1].right - rows[rows.length - 1].left) / size) : null;
+      });
+      if (last !== null && last <= 4) this.layout.push(`the last line is only about ${last} characters long: ${text.replace(/\n/g, '\\n')}`);
     }
     await this.wait(lead);
+  }
+
+  /**
+   * Show a caption at once, without first waiting for the one before it to be read: for
+   * words that belong to one measured moment ("the panel has just been redrawn").
+   */
+  async sayNow(text, hint = null, lead = 0) {
+    this.readUntil = 0;
+    await this.say(text, hint, lead);
   }
 
   /** Run `fn(window.__triki, arg)` inside the game. */
@@ -476,13 +656,26 @@ class Director {
   }
 
   /**
-   * Every five seconds the game saves and redraws the open panel from scratch.
-   * A tap that goes down on a button just before that and comes up just after
-   * is lost, because the button was replaced in between. So wait out a redraw
-   * that is about to happen.
+   * Milliseconds until the game's next save. It saves every five seconds while the house is
+   * on screen, and brings the open panel up to date as it does. null before the house was entered.
+   */
+  msToSave() {
+    return this.frame.evaluate(() => (window.__tickAt === undefined ? null : 5000 - ((performance.now() - window.__tickAt) % 5000)));
+  }
+
+  /**
+   * Keep a tap clear of the game's five-second save. Until commit dd430d1 the save rebuilt
+   * the open panel, and a tap that went down just before it and came up just after was lost,
+   * because the button had been replaced in between. Now only what changed is replaced, so
+   * that happens only when the button under the finger is itself replaced. A film is no
+   * place to find out, so wait out a save that is about to happen.
+   *
+   * The price: no tap made with d.tap() ever lands across a save. A story about that very
+   * moment has to drive the pointer itself (msToSave, pointOf, glide, page.mouse): see
+   * verify/2026-12-23-tap-across-panel-redraw.mjs.
    */
   async clearOfRedraw() {
-    const left = await this.frame.evaluate(() => (window.__tickAt === undefined ? null : 5000 - ((performance.now() - window.__tickAt) % 5000)));
+    const left = await this.msToSave();
     if (left === null) return;
     if (left < 330) await sleep(left + 110);
     else if (left > 4900) await sleep(110);
@@ -625,6 +818,35 @@ class Director {
     }
   }
 
+  /**
+   * Make sure of something the viewer is being told, by asking the game itself:
+   * `fn(window.__triki, arg)` has to become true within `timeout` ms, or the take fails.
+   * The pictures only show what one run looked like; the checks are what the film proves.
+   * They are listed when the run ends and saved beside the video. When `fn` answers with a
+   * text instead of true, the text is kept with the check: the place for what was measured
+   * ("163 毫秒").
+   *
+   * With --at a check that fails is noted and the story goes on, so that one run shows how
+   * every check comes out on the old code. It answers whether the check passed.
+   */
+  async check(what, fn, arg, timeout = 4000) {
+    const end = Date.now() + timeout;
+    let answer;
+    while (!(answer = await this.game(fn, arg))) {
+      if (Date.now() > end) {
+        if (!AT) throw new Error(`check failed: ${what}`);
+        this.failed.push(what);
+        log(`  ✗ ${what}`);
+        return false;
+      }
+      await sleep(100);
+    }
+    const passed = typeof answer === 'string' ? `${what}（${answer}）` : what;
+    this.checks.push(passed);
+    if (AT) log(`  ✓ ${passed}`);
+    return true;
+  }
+
   /** Wait for a dialog with this title. */
   async dialog(title, timeout = 12000) {
     await this.frame.locator('.dialog h2', { hasText: title }).first().waitFor({ state: 'visible', timeout });
@@ -650,17 +872,34 @@ class Director {
   async boot(seed = 1) {
     await this.studio('load', `${this.origin}/index.html?seed=${seed}`);
     await this.waitFor('#btn-start', 20000);
-    await this.game((t) => {
+    await this.game((t, key) => {
       // A browser keeps a page silent until its first touch, so the game would miss the sound
       // of the first tap after every reload. This Chrome is started without that rule.
       t.app.sfx.unlock();
-      // note when the game saves and redraws (see clearOfRedraw)
-      const tick = t.store.tick.bind(t.store);
-      t.store.tick = () => {
-        window.__tickAt = performance.now();
-        return tick();
+      // The game does not take a clock that was set back: a time offset below zero is read as
+      // zero when the save is loaded (src/core/save.ts). A story that says "it is 10:05" needs
+      // one whenever it is played later in the day than that, so put the stored offset back
+      // before the game first looks at the time. Without this, a story played two hours or
+      // more after its own clock met a 歡迎回來 dialog, and one played sooner ran at the real
+      // time without anyone noticing.
+      const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (stored && typeof stored.timeOffset === 'number' && stored.timeOffset < 0) t.store.save.timeOffset = stored.timeOffset;
+      // Note when the game's five-second timer fires (see msToSave). The timer calls app.tick().
+      // store.tick() alone would not do: it also runs outside the timer, when an event is
+      // triggered by hand for example. But entering the house starts the timer and calls
+      // store.tick() right away, so the first of those marks where the timer starts.
+      const tick = t.store.tick;
+      t.store.tick = function (...args) {
+        if (window.__tickAt === undefined) window.__tickAt = performance.now();
+        return tick.apply(this, args);
       };
-    });
+      const beat = t.app.tick;
+      if (typeof beat !== 'function') throw new Error('app.tick() is gone: the recorder can no longer tell when the game saves');
+      t.app.tick = function (...args) {
+        window.__tickAt = performance.now();
+        return beat.apply(this, args);
+      };
+    }, SAVE_KEY);
   }
 
   /**
@@ -686,6 +925,30 @@ class Director {
     );
   }
 
+  /**
+   * Start in the house with a pet that is already adopted and past the tutorial:
+   * where most short stories begin. The clock is set to hh:mm and nothing unplanned
+   * happens for a while (no welcome present, no event in this two-hour slot).
+   */
+  async newGame({ hero = 'heart', name = '圓圓', seed = 1, hh = 10, mm = 5, coins = 0, stats = null } = {}) {
+    await this.boot(seed);
+    await this.setClock(hh, mm);
+    await this.game(
+      (t, a) => {
+        t.store.save.seed = 20261223; // a fixed one, so rewards are the same on every run
+        t.store.adopt(a.hero, a.name);
+        t.store.setFlag('tutorialDone', true);
+        t.store.save.scripted = [];
+        if (a.coins) t.store.debugAddCoins(a.coins);
+        if (a.stats) t.store.debugSetStats(a.stats);
+        t.store.persist();
+      },
+      { hero, name, coins, stats },
+    );
+    await this.setClock(hh, mm);
+    await this.enterHome(seed);
+  }
+
   /** Reload the game and walk in from the title screen without showing it. */
   async enterHome(seed = 1) {
     await this.boot(seed);
@@ -702,7 +965,11 @@ class Director {
       t.store.persist();
       return { save: localStorage.getItem(key), now: t.store.now() };
     }, SAVE_KEY);
-    writeFileSync(join(STATE, `${id}.json`), JSON.stringify({ ...data, baseDay: this.baseDay }));
+    const file = join(STATE, `${id}.json`);
+    // A rehearsal runs faster than a film, so the numbers it leaves behind differ a little.
+    // Keep what a film saved: a chapter filmed again later then still fits its neighbours.
+    if (REHEARSE && existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).filmed) return;
+    writeFileSync(file, JSON.stringify({ ...data, baseDay: this.baseDay, filmed: !REHEARSE }));
   }
 
   /** Bring back the state saved before chapter `id`, with the game's clock where it was. */
@@ -730,7 +997,8 @@ class Director {
 
 async function main() {
   const ffmpeg = REHEARSE ? null : findFfmpeg();
-  for (const dir of [WORK, SEGMENTS, STATE, REHEARSAL]) mkdirSync(dir, { recursive: true });
+  for (const dir of [WORK, TAKES, SEGMENTS, STATE, REHEARSAL]) mkdirSync(dir, { recursive: true });
+  takeLock();
   if (REHEARSE) {
     rmSync(REHEARSAL, { recursive: true, force: true });
     mkdirSync(REHEARSAL, { recursive: true });
@@ -738,14 +1006,33 @@ async function main() {
 
   const ids = CHAPTERS.map((c) => c.id);
   let wanted = ids;
-  if (flags.only) wanted = flags.only.split(',');
+  if (flags.join === 'true') wanted = [];
+  else if (flags.only) wanted = flags.only.split(',');
   else if (flags.from) wanted = ids.slice(ids.indexOf(flags.from));
   for (const id of wanted) if (!ids.includes(id)) throw new Error(`unknown chapter "${id}". Chapters: ${ids.join(', ')}`);
   const partial = wanted.length < ids.length;
 
-  if (flags['no-build'] !== 'true' || !existsSync(join(DIST, 'index.html'))) {
-    log('building the game…');
-    run(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], 'the build');
+  const build = (flags['no-build'] !== 'true' && flags.join !== 'true') || !existsSync(join(DIST, 'index.html'));
+  let builtFrom;
+  if (AT) {
+    if (build) {
+      log(`building the game as it was at commit ${AT}…`);
+      buildAt();
+    }
+    builtFrom = `commit ${AT}, as it was committed (--at)`;
+    log(`the game in this rehearsal is built from: ${builtFrom}`);
+  } else {
+    const note = join(WORK, 'built-from.json');
+    const now = sourceState();
+    if (build) {
+      log('building the game…');
+      run(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], 'the build');
+      writeFileSync(note, JSON.stringify(now));
+    }
+    const built = existsSync(note) ? JSON.parse(readFileSync(note, 'utf8')) : { text: 'unknown (an older build)', code: null };
+    builtFrom = built.text;
+    log(`the game in the film is built from: ${builtFrom}`);
+    if (built.code !== now.code) log(`WARNING: --no-build reuses a build of other code than the folder holds now (${now.text}).\n         Run it without --no-build to film the game as it is.`);
   }
 
   const { server, origin } = await serve();
@@ -790,6 +1077,7 @@ async function main() {
 
   await page.goto(`${origin}/__studio/studio.html`);
   await page.evaluate(() => document.fonts.ready);
+  if (BADGE) await d.studio('setBadge', BADGE);
   await d.studio('setToc', CHAPTERS.map((c) => c.short ?? c.title));
   d.baseDay = await page.evaluate(() => {
     const day = new Date();
@@ -808,6 +1096,7 @@ async function main() {
   const take = async (name, body) => {
     const camera = REHEARSE ? null : await film(page, ffmpeg, segment(name));
     const started = Date.now();
+    const checked = d.checks.length;
     d.sound = [];
     d.downs = [];
     d.captions = d.hidden ? [] : [{ at: started, text: d.shown }];
@@ -823,7 +1112,7 @@ async function main() {
           const { wav, peak } = soundTrack(d.sound, r.zero, r.seconds);
           writeFileSync(segment(name, 'wav'), wav);
           const captions = d.captions.map((c) => ({ t: Math.max(0, (c.at - r.zero) / 1000), text: c.text }));
-          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions }));
+          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions, checks: d.checks.slice(checked), builtFrom, filmedAt: Date.now() }));
           // a check of the timing: how long after a tap its sound begins (to within one 21 ms piece)
           const lags = d.downs
             .map((down) => d.sound.find((piece) => piece.at > down - 40 && piece.at < down + 250))
@@ -842,9 +1131,10 @@ async function main() {
   };
 
   try {
+    if (!partial) await d.boot();
+
     // ── opening card ──
-    if (!partial) {
-      await d.boot();
+    if (!partial && OPENING_CARD) {
       await d.studio('setChapter', 0, CHAPTERS.length, CHAPTERS[0].title);
       await d.caption(CHAPTERS[0].sub ?? '');
       await d.studio('cover', true, coverOf(0));
@@ -870,7 +1160,7 @@ async function main() {
       played = i;
 
       await d.studio('setChapter', i, CHAPTERS.length, chapter.title);
-      if (d.shown !== (chapter.sub ?? '')) await d.caption(chapter.sub ?? '');
+      if (d.asked !== (chapter.sub ?? '')) await d.caption(chapter.sub ?? '');
       await d.studio('cover', true, coverOf(i));
       await d.studio('mark', []);
       await d.studio('hidePointer');
@@ -898,7 +1188,7 @@ async function main() {
           await d.studio('setChapter', i + 1, CHAPTERS.length, next.title);
           await d.caption(next.sub ?? '');
           await d.studio('cover', true, coverOf(i + 1));
-        } else {
+        } else if (CLOSING_CARD) {
           await d.card(true, CLOSING_CARD);
         }
         await d.wait(650);
@@ -906,14 +1196,14 @@ async function main() {
     }
 
     // ── closing card ── (the last chapter ends by showing it, so it is filmed whenever that chapter is)
-    if (wanted.includes(CHAPTERS.at(-1).id)) {
+    if (CLOSING_CARD && wanted.includes(CHAPTERS.at(-1).id)) {
       await take('99-closing', async () => {
         await d.wait(5200);
       });
     }
   } catch (err) {
     failed = err;
-    const shot = join(WORK, 'failure.png');
+    const shot = join(TAKES, 'failure.png');
     await page.screenshot({ path: shot }).catch(() => undefined);
     console.error(`\nFAILED in ${d.chapter ?? 'the opening'}: ${err?.stack ?? err}\nscreenshot: ${shot}`);
   }
@@ -923,6 +1213,24 @@ async function main() {
 
   log(`\n${report.join('\n')}`);
   if (d.problems.length > 0) log(`\nPROBLEMS in the browser (${d.problems.length}):\n${[...new Set(d.problems)].slice(0, 12).join('\n')}`);
+  if (d.layout.length > 0) {
+    log(`\ncaptions to look at (${d.layout.length}): make them a few characters shorter or longer, or put \\n where the line should break\n${d.layout.map((c) => `  ${c}`).join('\n')}`);
+  }
+  if (AT) {
+    // not a pass or a fail: a report of what the story's checks make of the old code
+    const all = d.checks.length + d.failed.length;
+    log(`\nat commit ${AT}: ${d.checks.length} of ${all} checks pass, ${d.failed.length} fail`);
+    for (const c of d.failed) log(`  ✗ ${c}`);
+    for (const c of d.checks) log(`  ✓ ${c}`);
+    if (failed) log('\nThe story could not be played to its end on that code (see FAILED above); checks after that point were not reached.');
+    else if (all === 0) log('\nThis story makes no d.check(), so it cannot tell that code from any other.');
+    else if (d.failed.length === 0) log('\nEvery check passes on that code too: this story cannot tell it from the code in the folder. It does not verify the change.');
+    else log('\nThe checks marked ✗ are the ones that tell that code from the code in the folder. They have to be the claims the change is about.');
+    log(`screenshots of every caption: ${REHEARSAL}`);
+    process.exit(failed ? 1 : 0);
+  }
+  if (d.checks.length > 0) log(`\nchecks passed (${d.checks.length}):\n${d.checks.map((c) => `  ✓ ${c}`).join('\n')}`);
+  else if (!WALKTHROUGH && !failed && flags.join !== 'true') log('\nWARNING: this story makes no d.check(). The film shows what happened once; nothing in it was verified.');
   if (failed) process.exit(1);
   if (REHEARSE) {
     log(`\nrehearsal passed. Screenshots of every caption: ${REHEARSAL}`);
@@ -930,41 +1238,50 @@ async function main() {
   }
 
   // ── join the chapters, add the sound, write the subtitle file ──
-  const names = ['00-opening', ...CHAPTERS.map((c, i) => `${String(i + 1).padStart(2, '0')}-${c.id}`), '99-closing'];
+  const lead = OPENING_CARD ? 1 : 0;
+  const names = [...(OPENING_CARD ? ['00-opening'] : []), ...CHAPTERS.map((c, i) => `${String(i + 1).padStart(2, '0')}-${c.id}`), ...(CLOSING_CARD ? ['99-closing'] : [])];
   const missing = names.filter((n) => !['mp4', 'wav', 'json'].every((ext) => existsSync(segment(n, ext))));
   if (missing.length > 0) throw new Error(`these chapters have not been filmed yet: ${missing.join(', ')}`);
 
   const quoted = (file) => `file '${file.replaceAll("'", "'\\''")}'`;
-  const pictures = join(WORK, 'pictures.txt');
-  const sounds = join(WORK, 'sounds.txt');
+  const pictures = join(TAKES, 'pictures.txt');
+  const sounds = join(TAKES, 'sounds.txt');
   writeFileSync(pictures, names.map((n) => quoted(segment(n))).join('\n'));
   writeFileSync(sounds, names.map((n) => quoted(segment(n, 'wav'))).join('\n'));
 
   const marks = [];
   const starts = [];
+  const checks = [];
+  /** The code each chapter was filmed from: more than one when chapters were filmed again later. */
+  const builds = new Map();
+  let filmedAt = 0;
   let at = 0;
   for (const name of names) {
     const info = JSON.parse(readFileSync(segment(name, 'json'), 'utf8'));
     starts.push(at);
+    checks.push(...(info.checks ?? []));
+    filmedAt = Math.max(filmedAt, info.filmedAt ?? statSync(segment(name)).mtimeMs);
+    const from = info.builtFrom ?? 'unknown (filmed before this was noted)';
+    builds.set(from, [...(builds.get(from) ?? []), name]);
     for (const c of info.captions) marks.push({ t: at + c.t, text: c.text });
     at += info.seconds;
   }
   const total = at;
   const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-  const chapterLines = CHAPTERS.map((c, i) => `${clock(starts[i + 1])}  ${i + 1}. ${c.title}`);
+  const chapterLines = CHAPTERS.map((c, i) => `${clock(starts[i + lead])}  ${i + 1}. ${c.title}`);
 
   // chapter marks inside the file, for players that show them
-  const meta = join(WORK, 'chapters.ffmeta');
+  const meta = join(TAKES, 'chapters.ffmeta');
   writeFileSync(
     meta,
     [
       ';FFMETADATA1',
-      'title=TRI-KI 牙齒居民生活日記：遊戲功能操作介紹',
+      `title=${TITLE}`,
       ...CHAPTERS.flatMap((c, i) => [
         '[CHAPTER]',
         'TIMEBASE=1/1000',
-        `START=${Math.round((i === 0 ? 0 : starts[i + 1]) * 1000)}`,
-        `END=${Math.round((i === CHAPTERS.length - 1 ? total : starts[i + 2]) * 1000)}`,
+        `START=${Math.round((i === 0 ? 0 : starts[i + lead]) * 1000)}`,
+        `END=${Math.round((i === CHAPTERS.length - 1 ? total : starts[i + lead + 1]) * 1000)}`,
         `title=${i + 1}. ${c.title}`,
       ]),
     ].join('\n'),
@@ -992,12 +1309,32 @@ async function main() {
   mkdirSync(dirname(subtitles), { recursive: true });
   writeFileSync(subtitles, srt(marks, total));
   writeFileSync(`${base}.chapters.txt`, `${chapterLines.join('\n')}\n`);
+  // what this film proves, for whoever is handed the video
+  if (!WALKTHROUGH) {
+    const day = new Date(filmedAt);
+    const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')} ${String(day.getHours()).padStart(2, '0')}:${String(day.getMinutes()).padStart(2, '0')}`;
+    writeFileSync(
+      `${base}.checks.txt`,
+      [
+        TITLE,
+        `filmed: ${stamp}`,
+        ...(builds.size === 1
+          ? [`game built from: ${[...builds.keys()][0]}`]
+          : ['game built from (the chapters were not all filmed from the same code):', ...[...builds].map(([from, chapters]) => `  ${chapters.join(', ')}: ${from}`)]),
+        '',
+        checks.length ? `checks passed (${checks.length}):` : 'no checks: the film shows what happened once, nothing in it was verified',
+        ...checks.map((c) => `  ✓ ${c}`),
+        '',
+      ].join('\n'),
+    );
+  }
 
   const real = duration(ffmpeg, OUT);
   log(`\n${chapterLines.join('\n')}`);
   log(`\nvideo:     ${OUT}\n           ${Math.floor(real / 60)} min ${Math.round(real % 60)} s, ${(statSync(OUT).size / 1e6).toFixed(1)} MB`);
   log(`subtitles: ${subtitles}`);
   log(`chapters:  ${base}.chapters.txt`);
+  if (!WALKTHROUGH) log(`checks:    ${base}.checks.txt`);
 }
 
 main().catch((err) => {

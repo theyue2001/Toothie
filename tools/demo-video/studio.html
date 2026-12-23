@@ -258,6 +258,8 @@
         margin: 0;
         font-size: 46px;
         line-height: 1.5;
+        /* for a long caption without a good place to break (see `broken` below) */
+        text-wrap: balance;
       }
 
       #cap-text b {
@@ -585,6 +587,43 @@
             .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
             .replace(/\n/g, '<br>');
 
+        /**
+         * Where a caption of two lines breaks. Left to itself the browser fills the first line
+         * and puts whatever is over on the second, be it one character (「…都會增／加。」).
+         * Break after the punctuation mark nearest the middle instead, when both halves then
+         * fit on a line each. Answers with the text as it is shown, the break in it as \n,
+         * so that the subtitle file breaks at the same place.
+         */
+        const MARKS = '，。；：、！？…';
+        const broken = (text) => {
+          const p = $('cap-text');
+          const rows = (t) => {
+            p.innerHTML = rich(t);
+            return Math.round(p.offsetHeight / parseFloat(getComputedStyle(p).lineHeight));
+          };
+          if (text.includes('\n') || rows(text) < 2) return text;
+          const spots = [];
+          let marked = false;
+          let plain = 0; // how many characters the viewer has read by here
+          for (let i = 0; i < text.length - 1; i++) {
+            if (text.startsWith('**', i)) {
+              marked = !marked;
+              i += 1;
+              continue;
+            }
+            plain += 1;
+            // not inside marked words, and not between a mark and the closing mark that follows it
+            if (!marked && MARKS.includes(text[i]) && !`${MARKS}」』）`.includes(text[i + 1])) spots.push({ at: i + 1, plain });
+          }
+          const middle = text.replace(/\*\*/g, '').length / 2;
+          spots.sort((a, b) => Math.abs(a.plain - middle) - Math.abs(b.plain - middle));
+          for (const { at } of spots) {
+            const tried = `${text.slice(0, at)}\n${text.slice(at)}`;
+            if (rows(tried) === 2) return tried;
+          }
+          return text;
+        };
+
         // ── the fingertip follows the browser's own pointer, inside and outside the phone ──
         // Like a finger over a touch screen it is only there while it does something:
         // left alone it fades, so it never sits on top of what the viewer should read.
@@ -658,6 +697,11 @@
             });
           },
 
+          /** The label beside the game's name: what kind of video this is. */
+          setBadge(text) {
+            document.querySelector('#brand .tag').textContent = text;
+          },
+
           setToc(titles) {
             $('toc').replaceChildren(
               ...titles.map((title, i) => {
@@ -681,8 +725,10 @@
             });
           },
 
+          /** Show a caption. Answers with the text as shown: a break may have been put in (see `broken`). */
           caption(text, hint) {
-            $('cap-text').innerHTML = rich(text);
+            const shown = broken(String(text));
+            $('cap-text').innerHTML = rich(shown);
             const el = $('hint');
             el.hidden = !hint;
             if (hint) {
@@ -690,6 +736,7 @@
               el.lastElementChild.textContent = HINTS[hint] ?? hint;
             }
             replay($('caption'), 'is-swap');
+            return shown;
           },
 
           cover(on, info) {

@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: verifies-a-bug-fix
+expected_outcome: |
+  The user reports a bug fix and asks for confirmation without mentioning a video.
+  A short verification film of the fix is recorded with the project's recorder: a story
+  file under tools/demo-video/verify/ that brings about the situation that used to fail
+  (a press held across the 5-second redraw of an open panel) and checks the outcome with
+  d.check, a film under video/verify/ with its .checks.txt, contact sheets that were
+  actually looked at, and a report in Traditional Chinese that says where the film is,
+  what it proves, which code was filmed, what was arranged, and what could not be judged.
+  The game's code, the tests and the git state are left alone.

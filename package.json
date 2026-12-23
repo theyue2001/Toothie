@@ -15,6 +15,7 @@
     "art": ".tools/venv/bin/python -I tools/extract_art.py && .tools/venv/bin/python -I tools/make_temp_art.py",
     "font": ".tools/venv/bin/python -I tools/subset_font.py",
     "demo:video": "node tools/demo-video/record.mjs",
+    "demo:sheets": "node tools/demo-video/sheets.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

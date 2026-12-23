@@ -47,7 +47,8 @@ npm run dev     # 啟動開發伺服器
 | `npm run test:e2e:webkit` | 同一套測試，改用 WebKit（Safari 的引擎）。第一次要先執行 `npx playwright install webkit`。 |
 | `npm run font` | 依照遊戲裡出現的文字重新產生網頁字型。**改過任何顯示文字後都要執行一次。** |
 | `npm run art` | 從客戶原始檔重新產生遊戲用的圖檔（需要 `source-assets/`）。 |
-| `npm run demo:video` | 自動操作遊戲，錄成功能操作介紹影片，輸出到 `video/`。見「操作介紹影片」。 |
+| `npm run demo:video` | 自動操作遊戲，錄成功能操作介紹影片，輸出到 `video/`。見「操作介紹影片」。加上 `--story=` 則是錄單一改動的驗證短片，見「驗證影片」。 |
+| `npm run demo:sheets` | 把錄好的影片每一句說明各抽一張畫面，排成檢查圖。見「驗證影片」。 |
 | `npm run deploy` | 建置後上傳到 Cloudflare Workers。第一次要先執行 `npx wrangler login`，見「建置與部署」。 |
 
 `npm run font` 與 `npm run art` 會用到 Python，設定方式見「素材」一節。
@@ -94,10 +95,12 @@ public/
 tests/unit/             單元測試
 tests/e2e/              瀏覽器自動化測試
 tools/                  產生圖檔與字型的工具、手動檢查用的腳本
-tools/demo-video/       錄製操作介紹影片的工具（見「操作介紹影片」）
+tools/demo-video/       錄製操作介紹影片與驗證影片的工具（見「操作介紹影片」「驗證影片」）
+tools/demo-video/verify/  每一次改動的驗證短片腳本
 video/                  錄好的影片（不進版本控制）
 source-assets/client/   客戶原始檔（不進版本控制）
 .github/workflows/      自動測試與部署（CI/CD，見「建置與部署」）
+.claude/skills/         給 Claude Code 用的工作流程說明（見「驗證影片」）
 wrangler.jsonc          Cloudflare Workers 部署設定（見「建置與部署」）
 .node-version           自動測試與部署使用的 Node.js 主版本
 ```
@@ -220,7 +223,8 @@ npm install --prefix .tools/ffmpeg ffmpeg-static
 
 - **改內容**：每一章說什麼、點哪裡，都寫在 `tools/demo-video/story.mjs`。遊戲的介面或文字改過之後，影片也要跟著改這個檔案。
 - **先彩排**：`npm run demo:video -- --rehearse` 不錄影，只用很快的速度把每一步走一遍，並把每一句說明當下的畫面存到 `.tools/work/demo-video/rehearsal/`。哪一步找不到按鈕、哪一句說明放不進字卡，都會在這時候報出來。
-- **只重錄幾章**：`npm run demo:video -- --only=shop,games` 只重錄指定的章節，再和其餘章節重新接起來；`--from=night` 則是從某一章錄到最後。兩者都要先完整錄過一次。
+- **只重錄幾章**：`npm run demo:video -- --only=shop,games` 只重錄指定的章節，再和其餘章節重新接起來；`--from=night` 則是從某一章錄到最後。兩者都要先完整錄過一次。`--join` 不錄任何東西，只把已經錄好的章節重新接成影片和字幕檔。
+- **字幕斷行**：需要兩行的說明文字，會自動在最接近中間的標點後面換行，字幕檔也在同一處換行；想自己決定斷在哪裡，就在文字裡寫 `\n`。
 - 畫面版型在 `tools/demo-video/studio.html`，錄影流程在 `tools/demo-video/record.mjs`，其餘選項寫在該檔案開頭。
 
 影片是實際操作遊戲錄下來的，沒有另外合成畫面。不過為了在十幾分鐘內拍完，有幾處是事先安排好的：
@@ -230,6 +234,38 @@ npm install --prefix .tools/ffmpeg ffmpeg-static
 - 刷牙那一章開始前，先把清潔值調低並加上牙菌斑。
 - 每一章開始前會重新載入遊戲，這段時間畫面由章節卡片蓋住。
 - 存檔的亂數種子是固定的，所以任務送的收藏品、離線時發生的事，每次錄出來都相同。小遊戲的題目則每一局都不同，腳本是讀出當局的答案來玩的。
+
+## 驗證影片
+
+每加一個新功能、每修一個 bug，都要錄一支短片來驗證，看過沒問題才算完成。短片和操作介紹影片用同一套工具錄，差別有兩個：它只拍這一次的改動；腳本裡寫了「檢查」。每一項檢查都是直接問遊戲當下的狀態，例如「買蘋果後金幣少了 5 枚」，不成立的話錄影就會失敗。
+
+```bash
+# 1. 從樣板複製一份腳本，改寫裡面的章節和檢查
+cp tools/demo-video/verify/_template.mjs tools/demo-video/verify/2026-12-24-buy-food.mjs
+# 2. 拿同一份腳本去跑「沒有這次改動」的程式：和這次改動有關的檢查應該要失敗
+npm run demo:video -- --story=tools/demo-video/verify/2026-12-24-buy-food.mjs --at=HEAD
+# 3. 先彩排，再正式錄
+npm run demo:video -- --story=tools/demo-video/verify/2026-12-24-buy-food.mjs --rehearse
+npm run demo:video -- --story=tools/demo-video/verify/2026-12-24-buy-food.mjs
+# 4. 把影片抽成檢查圖，逐張看過
+npm run demo:sheets -- video/verify/2026-12-24-buy-food.mp4
+```
+
+| 輸出的檔案 | 內容 |
+| --- | --- |
+| `video/verify/<腳本檔名>.mp4` | 驗證短片。 |
+| `video/verify/<腳本檔名>.checks.txt` | 通過的檢查（連同量到的數字），以及影片拍的是哪一版程式：哪個 commit、有沒有尚未 commit 的修改。 |
+| `video/verify/subtitles/<腳本檔名>.zh-TW.srt` | 字幕檔。 |
+
+- **腳本**放在 `tools/demo-video/verify/`，一次改動一個檔案，檔名用「日期-改動內容」，和它驗證的改動一起進版本控制。腳本能用的步驟寫在 `.claude/skills/verify-with-video/references/writing-steps.md`；`2026-12-23-tap-across-panel-redraw.mjs` 是一份完整的修 bug 範例。
+- **確認檢查真的會失敗**：`--at=<commit>` 會另外建置那個 commit 當時的遊戲，用彩排的速度把腳本走一遍，最後列出每一項檢查是通過還是失敗。改動還沒 commit 時用 `--at=HEAD`，已經 commit 了就用 `--at=<那個 commit>~1`。和這次改動有關的檢查在舊程式上都通過的話，表示這份腳本分不出改動前後的差別，驗證不了什麼。這個選項不會動到工作資料夾，也不會錄影。
+- **檢查圖**：`npm run demo:sheets` 存到 `.tools/work/demo-video/sheets/`，並列出每張圖上是哪幾句說明。不指定影片時抽的是操作介紹影片。`--chapters=5,10` 只抽某幾章；`--strip=12.0,1.4` 把第 12 秒到第 13.4 秒之間的畫面連續抽 8 張，用來看一閃而過的東西；`--full` 抽整個畫面，而不是只有手機的部分。
+- **操作介紹影片要跟著更新**：改動如果讓它說的或拍的內容不再正確，要改 `tools/demo-video/story.mjs` 並重錄受影響的章節。就算不必改，跑一次 `npm run demo:video -- --rehearse` 也能很快確認這次改動沒有弄壞其他操作。
+- **不必錄的情況**：玩家看不到的改動，例如文件、測試、CI、錄影工具本身。
+- 驗證影片不能取代測試。`npm run typecheck`、`npm test`、`npm run test:e2e` 照樣要過。
+- 同一個資料夾一次只能有一個錄影在跑，第二個會直接停下來並說明原因。
+
+用 Claude Code 開發時，以上流程寫成了專案內的 skill（`.claude/skills/verify-with-video/`），Claude 完成新功能或修正後會照著錄影片、看檢查圖，再回報影片驗證了什麼。
 
 ## 建置與部署
 

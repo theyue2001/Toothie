@@ -75,6 +75,9 @@ for (const size of SIZES) {
 
       await page.locator('[data-nav="shop"]').click();
       await run(page, 400);
+      await page.locator('.panel').evaluate(async (panel) => {
+        await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+      });
       expect(inside(await boxOf(page, '.panel'), stage)).toBe(true);
       expect((await boxOf(page, '.panel')).bottom).toBeLessThanOrEqual((await boxOf(page, '.nav')).top + 1);
       await page.locator('.panel-close').click();

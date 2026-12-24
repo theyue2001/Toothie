@@ -115,7 +115,12 @@ breaks badly, and saves a screenshot per caption in
 `.tools/work/demo-video/stories/<file>/rehearsal/`. Look at a few of them before filming.
 
 Filming rebuilds the game, then runs in real time: a caption stays up as long as it takes to
-read. Out come `video/verify/<file>.mp4`, `<file>.checks.txt` (the checks that passed, with
+read. How long that is follows `--pace`: 0.8 unless you say otherwise, because the owner asked
+for the films to go a little faster (「影片可以加速一點」, 2026-12-24). Only the pauses made for
+the viewer change with it; the game always plays at its real speed, so do not speed a finished
+film up instead. Every film also gets quiet music under the game's sounds, asked for the same
+day: the project's own tune, which `tools/demo-video/music.mjs` makes as long as the film
+(`--music=none` leaves it out, `--music=<file>` uses another piece). Out come `video/verify/<file>.mp4`, `<file>.checks.txt` (the checks that passed, with
 what they measured, and the code it was built from), `<file>.chapters.txt` and
 `subtitles/<file>.zh-TW.srt`. The captions are part of the picture; the `.srt` is the same
 text for sites that want a subtitle file.
@@ -183,7 +188,7 @@ forward the video, so they need to know exactly what it proves:
 - 拍的是哪一版程式：哪個 commit，有沒有尚未 commit 的修改。
 - 你逐格看了哪些畫面，發現並修掉了什麼。
 - 哪些是事先安排的（調時間、調數值、觸發事件、算準時機）。安排出來的情況不能說成自然發生的。
-- 你無法判斷的：節奏快慢、音量、真實手機上的表現。請對方播放確認。
+- 你無法判斷的：節奏快慢、音量、配樂好不好聽、真實手機上的表現。請對方播放確認。
 - 導覽影片有沒有跟著更新；沒有的話為什麼不需要。
 - 過程中另外發現、但沒有處理的問題（例如還有別的情況會出錯）。不要順手去修沒被要求修的東西。
 

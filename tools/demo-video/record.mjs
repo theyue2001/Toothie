@@ -22,13 +22,21 @@
 //                     game's code has changed since)
 //   --join            film nothing: put the video, the subtitle file and the lists together
 //                     again from the chapters filmed so far
+//   --pace=0.8        how long the pauses made for the viewer last (the time to read a caption,
+//                     a moment to look at a result): 1 is unhurried, 0.8 a fifth shorter. What the
+//                     game itself needs, its animations and timers, is never shortened, so the
+//                     game is always seen at its real speed. Film all chapters at the same pace.
+//   --music=file      the music under the film: an audio file of your own (it is repeated or cut
+//                     to the film's length and faded in and out), or `none` for no music.
+//                     Default: the project's own tune, made by music.mjs to fit the film.
 //   --headed          show the browser window while it works
 //   --out=path        where the finished video goes (default: video/triki-walkthrough.mp4,
 //                     or video/verify/<story>.mp4 with --story)
 //   --fps=30          frames per second of the video
 //
 // What comes out, next to each other:
-//   <out>.mp4                 the video: captions are part of the picture, the game's sounds are in it
+//   <out>.mp4                 the video: captions are part of the picture, the game's sounds are in it,
+//                             with quiet music under them
 //   <out>.chapters.txt        when each chapter starts
 //   subtitles/<out>.zh-TW.srt the same captions as a subtitle file, for sites that take one.
 //                             It is in a folder of its own because many players load a subtitle
@@ -41,7 +49,7 @@
 // next to the captions. The chapters in story.mjs are then played with a real mouse pointer.
 // Every picture Chrome paints is piped to ffmpeg, one MP4 per chapter. What the game sends to
 // the loudspeakers is collected at the same time, one WAV per chapter. At the end the chapters
-// are joined and the sound is added.
+// are joined, and the sound is added with the music under it.
 //
 // Needs: the Google Chrome installed on this machine, and ffmpeg. ffmpeg is looked for in
 // $FFMPEG, then .tools/ffmpeg (npm install --prefix .tools/ffmpeg ffmpeg-static), then PATH.
@@ -53,6 +61,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { musicWav } from './music.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -65,6 +74,12 @@ const SAVE_KEY = 'triki.save.v1';
 const RATE = 48000;
 /** The game's sounds are quiet next to other videos; this much louder in the video. */
 const SOUND_GAIN_DB = 9;
+/**
+ * How loud the music is under the game's sounds (LUFS, the measure broadcasters use; a
+ * finished pop song is about -14). The game's sounds have to stay in front of it: a tap is
+ * heard at about -23, the loudest of them at -17. Lower the number for quieter music.
+ */
+const MUSIC_LUFS = -22;
 
 const flags = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -76,6 +91,22 @@ const flags = Object.fromEntries(
 const AT = flags.at ? commitOf(flags.at) : null;
 const REHEARSE = flags.rehearse === 'true' || !!AT;
 const FPS = Number(flags.fps ?? 30);
+/**
+ * How long the pauses that are only there for the viewer last, compared with the unhurried
+ * pace of the first films (which was 1): the time to read a caption, a moment to look at a
+ * result. What the game needs for itself is not touched, so it plays at its real speed.
+ */
+const PACE = Number(flags.pace ?? 0.8);
+if (!(PACE >= 0.5 && PACE <= 1.5)) {
+  console.error(`--pace=${flags.pace}: give a number from 0.5 (hurried) to 1.5 (slow); 0.8 is the usual pace`);
+  process.exit(1);
+}
+/** The music under the film: 'tune' (the project's own, from music.mjs), 'none', or an audio file. */
+const MUSIC = !flags.music || flags.music === 'true' ? 'tune' : flags.music === 'none' ? 'none' : resolve(ROOT, flags.music);
+if (MUSIC !== 'tune' && MUSIC !== 'none' && !existsSync(MUSIC)) {
+  console.error(`--music: there is no file at ${MUSIC}`);
+  process.exit(1);
+}
 
 function commitOf(rev) {
   const r = spawnSync('git', ['rev-parse', '--verify', '--quiet', '--short', `${rev}^{commit}`], { cwd: ROOT, encoding: 'utf8' });
@@ -442,6 +473,13 @@ function srt(marks, end) {
   return cues.map((c, i) => `${i + 1}\n${srtTime(c.from)} --> ${srtTime(c.until - 0.04)}\n${twoLines(c.text)}\n`).join('\n');
 }
 
+/** How loud a sound file is over its whole length, in LUFS; null when it cannot be measured (silence). */
+function loudness(ffmpeg, file) {
+  const r = spawnSync(ffmpeg, ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const m = /Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/.exec(r.stderr ?? '');
+  return m && Number(m[1]) > -69 ? Number(m[1]) : null;
+}
+
 /** Seconds of video in a file. */
 function duration(ffmpeg, file) {
   const r = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' });
@@ -481,8 +519,8 @@ class Director {
   constructor(page, origin) {
     this.page = page;
     this.origin = origin;
-    /** Planned pauses are this much shorter in a rehearsal. */
-    this.pace = REHEARSE ? 0.12 : 1;
+    /** Planned pauses are multiplied by this: the film's pace, and far less in a rehearsal. */
+    this.pace = REHEARSE ? 0.12 : PACE;
     this.mouse = { x: 1180, y: 940 };
     this.readUntil = 0;
     this.shots = 0;
@@ -528,6 +566,11 @@ class Director {
   /** A pause that is only there for the viewer. */
   wait(ms) {
     return sleep(ms * this.pace);
+  }
+
+  /** A title card stays up this long in a film, whatever the pace (in a rehearsal only a moment). */
+  still(ms) {
+    return sleep(REHEARSE ? ms * 0.12 : ms);
   }
 
   /** A pause the game itself needs (an animation, a timer): never shortened. */
@@ -1112,7 +1155,7 @@ async function main() {
           const { wav, peak } = soundTrack(d.sound, r.zero, r.seconds);
           writeFileSync(segment(name, 'wav'), wav);
           const captions = d.captions.map((c) => ({ t: Math.max(0, (c.at - r.zero) / 1000), text: c.text }));
-          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions, checks: d.checks.slice(checked), builtFrom, filmedAt: Date.now() }));
+          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions, checks: d.checks.slice(checked), builtFrom, filmedAt: Date.now(), pace: PACE }));
           // a check of the timing: how long after a tap its sound begins (to within one 21 ms piece)
           const lags = d.downs
             .map((down) => d.sound.find((piece) => piece.at > down - 40 && piece.at < down + 250))
@@ -1141,7 +1184,7 @@ async function main() {
       await d.card(true, OPENING_CARD);
       await sleep(700);
       await take('00-opening', async () => {
-        await d.wait(4200);
+        await d.still(4200);
         await d.card(false);
         await d.wait(900);
       });
@@ -1198,7 +1241,7 @@ async function main() {
     // ── closing card ── (the last chapter ends by showing it, so it is filmed whenever that chapter is)
     if (CLOSING_CARD && wanted.includes(CHAPTERS.at(-1).id)) {
       await take('99-closing', async () => {
-        await d.wait(5200);
+        await d.still(5200);
       });
     }
   } catch (err) {
@@ -1254,10 +1297,13 @@ async function main() {
   const checks = [];
   /** The code each chapter was filmed from: more than one when chapters were filmed again later. */
   const builds = new Map();
+  /** The pace each chapter was filmed at (chapters filmed before there was a choice went at 1). */
+  const paces = new Map();
   let filmedAt = 0;
   let at = 0;
   for (const name of names) {
     const info = JSON.parse(readFileSync(segment(name, 'json'), 'utf8'));
+    paces.set(info.pace ?? 1, [...(paces.get(info.pace ?? 1) ?? []), name]);
     starts.push(at);
     checks.push(...(info.checks ?? []));
     filmedAt = Math.max(filmedAt, info.filmedAt ?? statSync(segment(name)).mtimeMs);
@@ -1287,7 +1333,43 @@ async function main() {
     ].join('\n'),
   );
 
+  // the music: as long as the film, and as loud as MUSIC_LUFS says whatever it was recorded at
+  let music = null;
+  let musicNote = 'none (--music=none)';
+  if (MUSIC !== 'none') {
+    music = join(TAKES, 'music.wav');
+    if (MUSIC === 'tune') {
+      const tune = musicWav(total);
+      writeFileSync(music, tune.wav);
+      musicNote = `the project's own tune (tools/demo-video/music.mjs), ${tune.bars} bars at ${tune.bpm.toFixed(1)} beats per minute${tune.fitted ? ', ending with the film' : ', faded out at the end'}`;
+    } else {
+      const fade = Math.min(3, total / 4);
+      run(
+        ffmpeg,
+        [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-stream_loop', '-1', '-i', MUSIC, '-t', total.toFixed(3), '-vn',
+          '-af', `afade=t=in:d=${(fade / 2).toFixed(2)},afade=t=out:st=${(total - fade).toFixed(3)}:d=${fade.toFixed(2)}`,
+          '-ar', String(RATE), '-ac', '2', music,
+        ],
+        'fitting the music to the film',
+      );
+      musicNote = `${MUSIC}, repeated or cut to the film's length`;
+    }
+  }
+  const heard = music ? loudness(ffmpeg, music) : null;
+  if (music && heard === null) {
+    log('WARNING: the music could not be measured (is it silent?), so the film has none.');
+    music = null;
+    musicNote = 'none (the music file could not be measured)';
+  }
+
   mkdirSync(dirname(OUT), { recursive: true });
+  // the game's sounds as before, in both loudspeakers; the music under them; nothing over full scale
+  const effects = `[1:a]volume=${SOUND_GAIN_DB}dB,alimiter=limit=0.89:level=disabled,pan=stereo|c0=c0|c1=c0[fx]`;
+  const mixed = music
+    ? `${effects};[3:a]volume=${(MUSIC_LUFS - heard).toFixed(2)}dB[bed];[fx][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94:level=disabled[out]`
+    : `${effects};[fx]anull[out]`;
   run(
     ffmpeg,
     [
@@ -1295,9 +1377,10 @@ async function main() {
       '-f', 'concat', '-safe', '0', '-i', pictures,
       '-f', 'concat', '-safe', '0', '-i', sounds,
       '-i', meta,
-      '-map', '0:v', '-map', '1:a', '-map_metadata', '2', '-map_chapters', '2',
+      ...(music ? ['-i', music] : []),
+      '-filter_complex', mixed,
+      '-map', '0:v', '-map', '[out]', '-map_metadata', '2', '-map_chapters', '2',
       '-c:v', 'copy',
-      '-af', `volume=${SOUND_GAIN_DB}dB,alimiter=limit=0.89:level=disabled`,
       '-c:a', 'aac', '-b:a', '160k', '-ar', String(RATE), '-ac', '2',
       '-metadata:s:a:0', 'language=zho', '-movflags', '+faststart', OUT,
     ],
@@ -1332,6 +1415,8 @@ async function main() {
   const real = duration(ffmpeg, OUT);
   log(`\n${chapterLines.join('\n')}`);
   log(`\nvideo:     ${OUT}\n           ${Math.floor(real / 60)} min ${Math.round(real % 60)} s, ${(statSync(OUT).size / 1e6).toFixed(1)} MB`);
+  log(`music:     ${musicNote}${music ? `, at ${MUSIC_LUFS} LUFS under the game's sounds` : ''}`);
+  if (paces.size > 1) log(`NOTE: the chapters were not all filmed at the same pace: ${[...paces].map(([pace, chapters]) => `${pace}: ${chapters.join(', ')}`).join('; ')}`);
   log(`subtitles: ${subtitles}`);
   log(`chapters:  ${base}.chapters.txt`);
   if (!WALKTHROUGH) log(`checks:    ${base}.checks.txt`);

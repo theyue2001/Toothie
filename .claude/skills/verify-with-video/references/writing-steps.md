@@ -50,7 +50,7 @@ press, a second route to the same result, a guard ("the rest still works") each 
 | `d.until(fn, arg, timeout)` | Waits until `fn(window.__triki, arg)` is true inside the game (to keep in step with it). |
 | `d.check(what, fn, arg, timeout)` | The same, but it is a claim of the film: it is listed as passed, and the take fails with `check failed: what` if it does not come true within `timeout` ms (4000). When `fn` answers with a text instead of `true`, the text is kept with the check: return what was measured (`` ms < 400 && `${ms} 毫秒` ``). |
 | `d.game(fn, arg)` | Runs `fn(window.__triki, arg)` inside the game and returns the result. `fn` is sent as text, so it cannot use variables from your file: pass what it needs as `arg`. |
-| `d.wait(ms)` | A pause for the viewer's sake. Shortened in a rehearsal. |
+| `d.wait(ms)` | A pause for the viewer's sake. It follows the film's pace (`--pace`, 0.8 unless given: 1000 lasts 0.8 s), and is far shorter in a rehearsal. |
 | `d.hold(ms)` | A pause the game needs (an animation, a timer). Never shortened. |
 
 For the rare story that has to move the pointer itself (a press of a chosen length, at a

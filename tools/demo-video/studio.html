@@ -163,6 +163,28 @@
         font-size: 25px;
       }
 
+      /* Only in a film that is shown faster than it was played. */
+      #brand .speed {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 20px 7px;
+        border-radius: 999px;
+        border: 3px solid var(--coral);
+        background: #fff;
+        font-size: 25px;
+      }
+
+      #brand .speed[hidden] {
+        display: none;
+      }
+
+      #brand .speed svg {
+        width: 28px;
+        height: 16px;
+        fill: var(--coral);
+      }
+
       #chapter {
         position: absolute;
         left: 0;
@@ -550,6 +572,10 @@
         <img src="/assets/client/fx/logo.svg" alt="TRI-KI" />
         <span class="name">牙齒居民生活日記</span>
         <span class="tag">功能操作介紹</span>
+        <span class="speed" hidden>
+          <svg viewBox="0 0 28 16" aria-hidden="true"><path d="M1 1l11 7-11 7zM15 1l11 7-11 7z" /></svg>
+          <span></span>
+        </span>
       </header>
       <section id="chapter">
         <div id="ch-count"></div>
@@ -700,6 +726,16 @@
           /** The label beside the game's name: what kind of video this is. */
           setBadge(text) {
             document.querySelector('#brand .tag').textContent = text;
+          },
+
+          /**
+           * The film shows the game this many times faster than it was played. It says so
+           * all the time, so that nobody takes the game itself to be that quick.
+           */
+          setSpeed(times) {
+            const el = document.querySelector('#brand .speed');
+            el.hidden = times === 1;
+            el.lastElementChild.textContent = `${times} 倍速播放`;
           },
 
           setToc(titles) {

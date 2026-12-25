@@ -18,6 +18,9 @@
 //                     chapter files. Needs an earlier complete run (it starts from the game
 //                     state that run saved for the chapter).
 //   --from=id         film from this chapter to the end (same requirement)
+//   --all             film the chapters too that the story leaves out of the film for now (its
+//                     NOT_IN_FILM). A rehearsal always plays every chapter, so that the ones
+//                     left out go on working.
 //   --no-build        reuse the copy of the game built by the last run (it warns when the
 //                     game's code has changed since)
 //   --join            film nothing: put the video, the subtitle file and the lists together
@@ -25,7 +28,11 @@
 //   --pace=0.8        how long the pauses made for the viewer last (the time to read a caption,
 //                     a moment to look at a result): 1 is unhurried, 0.8 a fifth shorter. What the
 //                     game itself needs, its animations and timers, is never shortened, so the
-//                     game is always seen at its real speed. Film all chapters at the same pace.
+//                     game is always filmed at its real speed. Film all chapters at the same pace.
+//   --speed=2         how many times faster than it was played the film shows the game (1 to 4;
+//                     default: the story's SPEED, or 1). The film says so on screen. The opening
+//                     and closing cards keep their length, the game's sounds keep their pitch and
+//                     the music its tempo. Film all chapters for the same speed.
 //   --music=file      the music under the film: an audio file of your own (it is repeated or cut
 //                     to the film's length and faded in and out), or `none` for no music.
 //                     Default: the project's own tune, made by music.mjs to fit the film.
@@ -49,7 +56,8 @@
 // next to the captions. The chapters in story.mjs are then played with a real mouse pointer.
 // Every picture Chrome paints is piped to ffmpeg, one MP4 per chapter. What the game sends to
 // the loudspeakers is collected at the same time, one WAV per chapter. At the end the chapters
-// are joined, and the sound is added with the music under it.
+// are joined (and made faster, when the film has a speed), and the sound is added with the
+// music under it.
 //
 // Needs: the Google Chrome installed on this machine, and ffmpeg. ffmpeg is looked for in
 // $FFMPEG, then .tools/ffmpeg (npm install --prefix .tools/ffmpeg ffmpeg-static), then PATH.
@@ -125,15 +133,49 @@ if (!existsSync(STORY_FILE)) {
   console.error(`there is no story at ${STORY_FILE}`);
   process.exit(1);
 }
+const STORY = await import(pathToFileURL(STORY_FILE).href);
 const {
-  CHAPTERS,
   OPENING_CARD = null,
-  CLOSING_CARD = null,
   /** The video's title, kept inside the file. */
   TITLE = 'TRI-KI 牙齒居民生活日記：遊戲功能操作介紹',
   /** The label beside the game's name on screen (the walkthrough says 功能操作介紹). */
   BADGE = null,
-} = await import(pathToFileURL(STORY_FILE).href);
+  /** Ids of chapters that stay in the story but are not in the film for now. */
+  NOT_IN_FILM = [],
+} = STORY;
+for (const id of NOT_IN_FILM) {
+  if (!STORY.CHAPTERS.some((c) => c.id === id)) {
+    console.error(`NOT_IN_FILM names "${id}", but the story has no such chapter`);
+    process.exit(1);
+  }
+}
+/** The story's chapters that are not played now. (None in a rehearsal: it keeps all of them working.) */
+const LEFT_OUT = flags.all === 'true' || REHEARSE ? [] : NOT_IN_FILM;
+/**
+ * The chapters of the film. Everything on screen follows this list: the numbers, 「共 9 章」,
+ * the list of chapters, and after which chapter the closing card comes.
+ */
+const CHAPTERS = STORY.CHAPTERS.filter((c) => !LEFT_OUT.includes(c.id));
+if (CHAPTERS.length === 0) {
+  console.error('the story has no chapter to film');
+  process.exit(1);
+}
+/** Which film a take belongs to. A chapter filmed for another list of chapters shows that list. */
+const FILM_OF = CHAPTERS.map((c) => c.id).join(',');
+/** The closing card may depend on which chapters the film has (then the story gives a function). */
+const CLOSING_CARD = typeof STORY.CLOSING_CARD === 'function' ? STORY.CLOSING_CARD(CHAPTERS.map((c) => c.id)) : (STORY.CLOSING_CARD ?? null);
+/**
+ * How many times faster than it was played the film shows the game. The chapters are filmed
+ * as they happen and made faster when they are joined; the cards at both ends are not.
+ */
+const SPEED = Number(flags.speed ?? STORY.SPEED ?? 1);
+if (!(SPEED >= 1 && SPEED <= 4)) {
+  console.error(`--speed=${flags.speed ?? STORY.SPEED}: give a number from 1 (as it was played) to 4`);
+  process.exit(1);
+}
+/** The takes that are cards: nothing moves on them, so they are never made faster. */
+const CARDS = ['00-opening', '99-closing'];
+const speedOf = (name) => (CARDS.includes(name) ? 1 : SPEED);
 
 /** Each story keeps its takes, saved states and rehearsal pictures apart from the others. */
 const TAKES = AT ? join(WORK, 'at', `${STORY_NAME}@${AT}`) : WALKTHROUGH ? WORK : join(WORK, 'stories', STORY_NAME);
@@ -1052,7 +1094,11 @@ async function main() {
   if (flags.join === 'true') wanted = [];
   else if (flags.only) wanted = flags.only.split(',');
   else if (flags.from) wanted = ids.slice(ids.indexOf(flags.from));
-  for (const id of wanted) if (!ids.includes(id)) throw new Error(`unknown chapter "${id}". Chapters: ${ids.join(', ')}`);
+  for (const id of wanted) {
+    if (LEFT_OUT.includes(id)) throw new Error(`the story leaves "${id}" out of the film for now (NOT_IN_FILM). Add --all to film every chapter.`);
+    if (!ids.includes(id)) throw new Error(`unknown chapter "${id}". Chapters: ${ids.join(', ')}`);
+  }
+  if (LEFT_OUT.length > 0) log(`not in this film (the story's NOT_IN_FILM; --all films them too): ${LEFT_OUT.join(', ')}`);
   const partial = wanted.length < ids.length;
 
   const build = (flags['no-build'] !== 'true' && flags.join !== 'true') || !existsSync(join(DIST, 'index.html'));
@@ -1121,6 +1167,7 @@ async function main() {
   await page.goto(`${origin}/__studio/studio.html`);
   await page.evaluate(() => document.fonts.ready);
   if (BADGE) await d.studio('setBadge', BADGE);
+  if (SPEED !== 1) await d.studio('setSpeed', SPEED);
   await d.studio('setToc', CHAPTERS.map((c) => c.short ?? c.title));
   d.baseDay = await page.evaluate(() => {
     const day = new Date();
@@ -1155,7 +1202,7 @@ async function main() {
           const { wav, peak } = soundTrack(d.sound, r.zero, r.seconds);
           writeFileSync(segment(name, 'wav'), wav);
           const captions = d.captions.map((c) => ({ t: Math.max(0, (c.at - r.zero) / 1000), text: c.text }));
-          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions, checks: d.checks.slice(checked), builtFrom, filmedAt: Date.now(), pace: PACE }));
+          writeFileSync(segment(name, 'json'), JSON.stringify({ seconds: r.seconds, captions, checks: d.checks.slice(checked), builtFrom, filmedAt: Date.now(), pace: PACE, speed: SPEED, film: FILM_OF }));
           // a check of the timing: how long after a tap its sound begins (to within one 21 ms piece)
           const lags = d.downs
             .map((down) => d.sound.find((piece) => piece.at > down - 40 && piece.at < down + 250))
@@ -1286,11 +1333,20 @@ async function main() {
   const missing = names.filter((n) => !['mp4', 'wav', 'json'].every((ext) => existsSync(segment(n, ext))));
   if (missing.length > 0) throw new Error(`these chapters have not been filmed yet: ${missing.join(', ')}`);
 
-  const quoted = (file) => `file '${file.replaceAll("'", "'\\''")}'`;
-  const pictures = join(TAKES, 'pictures.txt');
-  const sounds = join(TAKES, 'sounds.txt');
-  writeFileSync(pictures, names.map((n) => quoted(segment(n))).join('\n'));
-  writeFileSync(sounds, names.map((n) => quoted(segment(n, 'wav'))).join('\n'));
+  // A take shows on screen which film it was made for: 「共 14 章」 and the list of chapters, the
+  // chapter that comes next, the speed. One made for another film would contradict this one.
+  const infos = new Map(names.map((n) => [n, JSON.parse(readFileSync(segment(n, 'json'), 'utf8'))]));
+  const everyChapter = STORY.CHAPTERS.map((c) => c.id).join(','); // what all takes were for before a film could leave chapters out
+  const other = names.filter((n) => (infos.get(n).film ?? everyChapter) !== FILM_OF || (infos.get(n).speed ?? 1) !== SPEED);
+  if (other.length > 0) {
+    // the opening is only filmed with the whole film; the closing card with the last chapter
+    const again = [...new Set(other.map((n) => (n === '99-closing' ? CHAPTERS.at(-1).id : n.slice(3))))];
+    throw new Error(
+      `these were filmed for another film (other chapters in it, or another speed) and show that on screen: ${other.join(', ')}.\n${
+        other.includes('00-opening') || again.length === CHAPTERS.length ? 'Film the whole film again (no --only, --from or --join).' : `Film them again: --only=${again.join(',')}`
+      }`,
+    );
+  }
 
   const marks = [];
   const starts = [];
@@ -1302,15 +1358,16 @@ async function main() {
   let filmedAt = 0;
   let at = 0;
   for (const name of names) {
-    const info = JSON.parse(readFileSync(segment(name, 'json'), 'utf8'));
+    const info = infos.get(name);
+    const speed = speedOf(name);
     paces.set(info.pace ?? 1, [...(paces.get(info.pace ?? 1) ?? []), name]);
     starts.push(at);
     checks.push(...(info.checks ?? []));
     filmedAt = Math.max(filmedAt, info.filmedAt ?? statSync(segment(name)).mtimeMs);
     const from = info.builtFrom ?? 'unknown (filmed before this was noted)';
     builds.set(from, [...(builds.get(from) ?? []), name]);
-    for (const c of info.captions) marks.push({ t: at + c.t, text: c.text });
-    at += info.seconds;
+    for (const c of info.captions) marks.push({ t: at + c.t / speed, text: c.text });
+    at += info.seconds / speed;
   }
   const total = at;
   const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -1365,27 +1422,68 @@ async function main() {
   }
 
   mkdirSync(dirname(OUT), { recursive: true });
-  // the game's sounds as before, in both loudspeakers; the music under them; nothing over full scale
-  const effects = `[1:a]volume=${SOUND_GAIN_DB}dB,alimiter=limit=0.89:level=disabled,pan=stereo|c0=c0|c1=c0[fx]`;
-  const mixed = music
-    ? `${effects};[3:a]volume=${(MUSIC_LUFS - heard).toFixed(2)}dB[bed];[fx][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94:level=disabled[out]`
-    : `${effects};[fx]anull[out]`;
-  run(
-    ffmpeg,
-    [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'concat', '-safe', '0', '-i', pictures,
-      '-f', 'concat', '-safe', '0', '-i', sounds,
-      '-i', meta,
-      ...(music ? ['-i', music] : []),
-      '-filter_complex', mixed,
-      '-map', '0:v', '-map', '[out]', '-map_metadata', '2', '-map_chapters', '2',
-      '-c:v', 'copy',
-      '-c:a', 'aac', '-b:a', '160k', '-ar', String(RATE), '-ac', '2',
-      '-metadata:s:a:0', 'language=zho', '-movflags', '+faststart', OUT,
-    ],
-    'joining the chapters',
-  );
+  /** The sound part of the filter: the game's sounds as before, in both loudspeakers; the music under them; nothing over full scale. */
+  const mix = (sound, bed) => {
+    const effects = `${sound}volume=${SOUND_GAIN_DB}dB,alimiter=limit=0.89:level=disabled,pan=stereo|c0=c0|c1=c0[fx]`;
+    return music
+      ? `${effects};${bed}volume=${(MUSIC_LUFS - heard).toFixed(2)}dB[bed];[fx][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94:level=disabled[out]`
+      : `${effects};[fx]anull[out]`;
+  };
+  const sound = ['-c:a', 'aac', '-b:a', '160k', '-ar', String(RATE), '-ac', '2', '-metadata:s:a:0', 'language=zho', '-movflags', '+faststart', OUT];
+  if (SPEED === 1) {
+    // the takes as they were filmed, one after the other: the pictures are not encoded again
+    const quoted = (file) => `file '${file.replaceAll("'", "'\\''")}'`;
+    const pictures = join(TAKES, 'pictures.txt');
+    const sounds = join(TAKES, 'sounds.txt');
+    writeFileSync(pictures, names.map((n) => quoted(segment(n))).join('\n'));
+    writeFileSync(sounds, names.map((n) => quoted(segment(n, 'wav'))).join('\n'));
+    run(
+      ffmpeg,
+      [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'concat', '-safe', '0', '-i', pictures,
+        '-f', 'concat', '-safe', '0', '-i', sounds,
+        '-i', meta,
+        ...(music ? ['-i', music] : []),
+        '-filter_complex', mix('[1:a]', '[3:a]'),
+        '-map', '0:v', '-map', '[out]', '-map_metadata', '2', '-map_chapters', '2',
+        '-c:v', 'copy',
+        ...sound,
+      ],
+      'joining the chapters',
+    );
+  } else {
+    // Each chapter is made faster on its way in: its pictures follow each other more closely
+    // (FPS of them per second are kept), its sound is shortened without changing its pitch.
+    // Each take's picture and sound are shortened together, so they stay together to the end.
+    const tempo = (speed) => {
+      const steps = [];
+      let left = speed;
+      for (; left > 2; left /= 2) steps.push('atempo=2'); // one step of more than 2 would leave sound out
+      return [...steps, `atempo=${left}`].join(',');
+    };
+    const takes = names.map((n, i) => {
+      const speed = speedOf(n);
+      return `[${2 * i}:v]setpts=(PTS-STARTPTS)/${speed}[v${i}];[${2 * i + 1}:a]${speed === 1 ? 'anull' : tempo(speed)}[a${i}]`;
+    });
+    const joined = `${takes.join(';')};${names.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${names.length}:v=1:a=1[long][heard];[long]fps=${FPS},format=yuv420p[v]`;
+    const metaAt = names.length * 2;
+    run(
+      ffmpeg,
+      [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        ...names.flatMap((n) => ['-i', segment(n), '-i', segment(n, 'wav')]),
+        '-i', meta,
+        ...(music ? ['-i', music] : []),
+        '-filter_complex', `${joined};${mix('[heard]', `[${metaAt + 1}:a]`)}`,
+        '-map', '[v]', '-map', '[out]', '-map_metadata', String(metaAt), '-map_chapters', String(metaAt),
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-g', String(FPS * 2),
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+        ...sound,
+      ],
+      'joining the chapters',
+    );
+  }
 
   const base = OUT.replace(/\.mp4$/, '');
   const subtitles = join(dirname(OUT), 'subtitles', `${base.slice(dirname(OUT).length + 1)}.zh-TW.srt`);
@@ -1415,6 +1513,8 @@ async function main() {
   const real = duration(ffmpeg, OUT);
   log(`\n${chapterLines.join('\n')}`);
   log(`\nvideo:     ${OUT}\n           ${Math.floor(real / 60)} min ${Math.round(real % 60)} s, ${(statSync(OUT).size / 1e6).toFixed(1)} MB`);
+  if (SPEED !== 1) log(`speed:     the chapters are shown ${SPEED} times as fast as they were played (the cards at both ends are not)`);
+  if (LEFT_OUT.length > 0) log(`in it:     ${CHAPTERS.length} of the story's ${STORY.CHAPTERS.length} chapters; left out: ${LEFT_OUT.join(', ')}`);
   log(`music:     ${musicNote}${music ? `, at ${MUSIC_LUFS} LUFS under the game's sounds` : ''}`);
   if (paces.size > 1) log(`NOTE: the chapters were not all filmed at the same pace: ${[...paces].map(([pace, chapters]) => `${pace}: ${chapters.join(', ')}`).join('; ')}`);
   log(`subtitles: ${subtitles}`);

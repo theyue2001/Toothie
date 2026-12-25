@@ -1,7 +1,9 @@
 # Writing the steps of a story
 
 A story is a `.mjs` file that exports `CHAPTERS` (and optionally `TITLE`, `BADGE`,
-`OPENING_CARD`, `CLOSING_CARD`). `tools/demo-video/record.mjs` plays it in a real Chrome with
+`OPENING_CARD`, `CLOSING_CARD`; the walkthrough also `NOT_IN_FILM`, the chapters its film
+leaves out for now, and `SPEED`, how many times faster than played its film is shown: a
+verification story sets neither). `tools/demo-video/record.mjs` plays it in a real Chrome with
 a real mouse pointer; `d` is its director. Worked examples:
 
 - `tools/demo-video/story.mjs`, the walkthrough: every ordinary kind of step is in it somewhere.

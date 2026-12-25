@@ -117,8 +117,10 @@ breaks badly, and saves a screenshot per caption in
 Filming rebuilds the game, then runs in real time: a caption stays up as long as it takes to
 read. How long that is follows `--pace`: 0.8 unless you say otherwise, because the owner asked
 for the films to go a little faster (「影片可以加速一點」, 2026-12-24). Only the pauses made for
-the viewer change with it; the game always plays at its real speed, so do not speed a finished
-film up instead. Every film also gets quiet music under the game's sounds, asked for the same
+the viewer change with it; the game is filmed at its real speed, and a verification clip is
+shown at that speed too: it is evidence of what the game does, how long things take included,
+so do not speed one up. (The walkthrough is shown faster since the owner asked for that, see
+step 6.) Every film also gets quiet music under the game's sounds, asked for the same
 day: the project's own tune, which `tools/demo-video/music.mjs` makes as long as the film
 (`--music=none` leaves it out, `--music=<file>` uses another piece). Out come `video/verify/<file>.mp4`, `<file>.checks.txt` (the checks that passed, with
 what they measured, and the code it was built from), `<file>.chapters.txt` and
@@ -149,22 +151,36 @@ again and rejoins the rest.
 
 ### 6. Does the walkthrough still tell the truth?
 
-`video/triki-walkthrough.mp4` introduces every current feature, in 14 chapters written in
-`tools/demo-video/story.mjs`. After your change, is anything it says or shows no longer so? A
-new feature belongs in it; changed wording, flow or numbers need its steps and captions
-changed.
+`video/triki-walkthrough.mp4` introduces the game. Its story, `tools/demo-video/story.mjs`,
+has 14 chapters that cover every current feature. After your change, is anything it says or
+shows no longer so? A new feature belongs in it; changed wording, flow or numbers need its
+steps and captions changed.
+
+Since 2026-12-25 the film holds the first nine chapters only and shows them at twice the
+speed, because the owner asked for that (「10-14先不需要放到影片內，然後前面改成兩倍速」).
+Both are written down in `story.mjs`, so a plain `npm run demo:video` makes that film:
+`NOT_IN_FILM` names the five chapters that are left out (games, album, night, away, settings)
+and `SPEED` is 2. The film says 「2 倍速播放」 on screen, its list of chapters and its closing
+card follow the chapters that are in it, and the cards at both ends are not made faster. The
+five chapters are still part of the story and a rehearsal still plays them: keep them true to
+the game as well. `--all` films every chapter and `--speed=1` shows the game at its real
+speed, but the owner's film is the one described here: do not change which chapters are in
+it, or its speed, unless they ask.
 
 ```bash
-npm run demo:video -- --rehearse                    # all chapters, fast; fix story.mjs until it passes
-npm run demo:video -- --only=shop,games             # film these chapters again, rejoin everything
-npm run demo:video -- --from=shop                   # or film from this chapter to the end
-npm run demo:sheets -- --chapters=5,10              # look at them
+npm run demo:video -- --rehearse                    # all 14 chapters, fast; fix story.mjs until it passes
+npm run demo:video -- --only=shop,bond              # film these chapters again, rejoin everything
+npm run demo:video -- --from=shop                   # or film from this chapter to the end of the film
+npm run demo:sheets -- --chapters=5,6               # look at them
 ```
 
 Use `--from` when the chapter now leaves something else behind (coins, level, an item): every
 later chapter starts from what the earlier ones left. If the length changes, correct it in the
-README section 「操作介紹影片」; if the list of features changes, also the closing card in
-`story.mjs`. A full film takes about a quarter of an hour, so run it in the background.
+README (the sections 「影片」 and 「操作介紹影片」); if the list of features changes, also
+`FEATURES` in `story.mjs`, which the closing card is made from. Filming the nine chapters
+takes about ten minutes, so run it in the background. The recorder refuses to join chapters
+that were filmed for another film (other chapters in it, or another speed), because each
+picture shows 「共 9 章」, the list of chapters and the speed: film those again.
 
 Even when the walkthrough needs no change, its rehearsal is a quick check that your change
 broke nothing else a player can do. Know its blind spot: the recorder's taps keep clear of

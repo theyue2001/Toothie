@@ -78,20 +78,45 @@ export const OPENING_CARD = `
   </div>
   <div class="note">基礎可玩版本 v0.1 ・ 手機、平板、電腦的瀏覽器都能玩</div>`;
 
-export const CLOSING_CARD = `
+/**
+ * Chapters that are not in the film for now. The owner asked on 2026-12-25 for a film of
+ * chapters 1 to 9 only (「10-14先不需要放到影片內」). They stay in the story and a rehearsal
+ * still plays them, so they go on working. To film them as well: --all, or empty this list.
+ */
+export const NOT_IN_FILM = ['games', 'album', 'night', 'away', 'settings'];
+
+/**
+ * How fast the film shows the chapters: 2 is twice the speed they were played at (the owner,
+ * the same day: 「前面改成兩倍速」). The film says so on screen, and the opening and closing
+ * cards keep their length. --speed=1 films the game at its real speed.
+ */
+export const SPEED = 2;
+
+/** What the closing card lists, each line with the chapters that show it. */
+const FEATURES = [
+  ['領養、取名與新手教學', 'start'],
+  ['小屋互動與九種狀態', 'home'],
+  ['刷牙、牙線、診所三種照護', 'brush', 'care'],
+  ['商店餵食，甜食有代價', 'shop'],
+  ['等級與親密度階段', 'bond'],
+  ['自主生活與隨機事件', 'life'],
+  ['生活日記與牙齒小報', 'diary'],
+  ['每日、每週任務', 'tasks'],
+  ['三個小遊戲與收藏圖鑑', 'games', 'album'],
+  ['睡覺、離線與歡迎回來', 'night', 'away'],
+];
+
+/**
+ * The closing card of a film of these chapters (their ids). It lists only what that film
+ * showed, and calls it everything only when every chapter is in the film.
+ */
+export const CLOSING_CARD = (ids) => `
   <img class="logo" src="/assets/client/fx/logo.svg" alt="TRI-KI" />
-  <div class="tag">以上是目前版本的全部功能</div>
+  <div class="tag">${CHAPTERS.every((c) => ids.includes(c.id)) ? '以上是目前版本的全部功能' : '以上是這支影片介紹的功能'}</div>
   <ul>
-    <li>領養、取名與新手教學</li>
-    <li>小屋互動與九種狀態</li>
-    <li>刷牙、牙線、診所三種照護</li>
-    <li>商店餵食，甜食有代價</li>
-    <li>等級與親密度階段</li>
-    <li>自主生活與隨機事件</li>
-    <li>生活日記與牙齒小報</li>
-    <li>每日、每週任務</li>
-    <li>三個小遊戲與收藏圖鑑</li>
-    <li>睡覺、離線與歡迎回來</li>
+    ${FEATURES.filter(([, ...shownIn]) => shownIn.every((id) => ids.includes(id)))
+      .map(([feature]) => `<li>${feature}</li>`)
+      .join('\n    ')}
   </ul>
   <div class="note">進度存在玩家自己的瀏覽器裡，不需要帳號。<br />畫面中的部分圖示、文字與音效為暫用內容。</div>`;
 

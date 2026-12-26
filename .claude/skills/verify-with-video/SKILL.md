@@ -156,16 +156,27 @@ has 14 chapters that cover every current feature. After your change, is anything
 shows no longer so? A new feature belongs in it; changed wording, flow or numbers need its
 steps and captions changed.
 
-Since 2026-12-25 the film holds the first nine chapters only and shows them at twice the
-speed, because the owner asked for that (「10-14先不需要放到影片內，然後前面改成兩倍速」).
-Both are written down in `story.mjs`, so a plain `npm run demo:video` makes that film:
-`NOT_IN_FILM` names the five chapters that are left out (games, album, night, away, settings)
-and `SPEED` is 2. The film says 「2 倍速播放」 on screen, its list of chapters and its closing
-card follow the chapters that are in it, and the cards at both ends are not made faster. The
-five chapters are still part of the story and a rehearsal still plays them: keep them true to
-the game as well. `--all` films every chapter and `--speed=1` shows the game at its real
-speed, but the owner's film is the one described here: do not change which chapters are in
-it, or its speed, unless they ask.
+The film is not the whole story, and it is fast, because the owner asked for that:
+
+- 2026-12-25, 「10-14先不需要放到影片內，然後前面改成兩倍速」: the film holds the first
+  nine chapters only. `NOT_IN_FILM` in `story.mjs` names the five that are left out (games,
+  album, night, away, settings).
+- 2026-12-26, 「我想將整部影片壓在兩分鐘 你再幫我加快」: the whole film stays within two
+  minutes. `story.mjs` says how: `MAX_SECONDS` is 120, `PACE` is 0.5 (the pauses for the
+  viewer are shorter while filming) and `SPEED` is 2.5 (the chapters are then shown two and
+  a half times as fast as they were played).
+
+All of it is written down in `story.mjs`, so a plain `npm run demo:video` makes that film,
+and ends with an error (`TOO LONG`) when it comes out longer than `MAX_SECONDS`: a change that
+adds steps to chapters 1 to 9 can do that, and then `SPEED` has to go up a little (the error
+says how far) or the chapter has to say less. The film says 「2.5 倍速播放」 on screen, its
+list of chapters and its closing card follow the chapters that are in it, and the cards at
+both ends are not made faster. At that speed a caption is up for a second or so, and
+nobody reads it without pausing: the owner was told so when the film was made. The five chapters that are left
+out are still part of the story and a rehearsal still plays them: keep them true to the game
+as well. `--all` films every chapter, and `--speed=1 --pace=0.8` shows the game at its real
+speed and an easy pace, but the owner's film is the one described here: do not change which
+chapters are in it, its speed or its length unless they ask.
 
 ```bash
 npm run demo:video -- --rehearse                    # all 14 chapters, fast; fix story.mjs until it passes
@@ -178,7 +189,7 @@ Use `--from` when the chapter now leaves something else behind (coins, level, an
 later chapter starts from what the earlier ones left. If the length changes, correct it in the
 README (the sections 「影片」 and 「操作介紹影片」); if the list of features changes, also
 `FEATURES` in `story.mjs`, which the closing card is made from. Filming the nine chapters
-takes about ten minutes, so run it in the background. The recorder refuses to join chapters
+takes under ten minutes, so run it in the background. The recorder refuses to join chapters
 that were filmed for another film (other chapters in it, or another speed), because each
 picture shows 「共 9 章」, the list of chapters and the speed: film those again.
 

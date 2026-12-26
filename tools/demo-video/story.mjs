@@ -86,11 +86,28 @@ export const OPENING_CARD = `
 export const NOT_IN_FILM = ['games', 'album', 'night', 'away', 'settings'];
 
 /**
- * How fast the film shows the chapters: 2 is twice the speed they were played at (the owner,
- * the same day: 「前面改成兩倍速」). The film says so on screen, and the opening and closing
- * cards keep their length. --speed=1 films the game at its real speed.
+ * The whole film has to stay within two minutes (the owner, 2026-12-26: 「我想將整部影片壓在
+ * 兩分鐘 你再幫我加快」). The recorder ends with an error when the film comes out longer.
+ * PACE and SPEED below are what brings it there; change them together and film again.
  */
-export const SPEED = 2;
+export const MAX_SECONDS = 120;
+
+/**
+ * How long the pauses made for the viewer last while filming (see --pace): the time a caption
+ * stays up, the moment to look at a result. 0.5 is the shortest the recorder takes. Shorter
+ * pauses are the kinder half of getting under two minutes: what the game does is still
+ * filmed at its real speed.
+ */
+export const PACE = 0.5;
+
+/**
+ * How many times faster than it was played the film shows the chapters. The owner first
+ * asked for 2 (2026-12-25: 「前面改成兩倍速」); 2.5 is what the two minutes take on top of
+ * the shorter pauses. Speed alone would have needed about 3.4, at which the game's own
+ * animations can hardly be followed. The film says the speed on screen, and the opening and
+ * closing cards keep their length. --speed=1 films the game at its real speed.
+ */
+export const SPEED = 2.5;
 
 /** What the closing card lists, each line with the chapters that show it. */
 const FEATURES = [

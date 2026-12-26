@@ -26,7 +26,8 @@
 //   --join            film nothing: put the video, the subtitle file and the lists together
 //                     again from the chapters filmed so far
 //   --pace=0.8        how long the pauses made for the viewer last (the time to read a caption,
-//                     a moment to look at a result): 1 is unhurried, 0.8 a fifth shorter. What the
+//                     a moment to look at a result): 1 is unhurried, 0.8 a fifth shorter, 0.5 the
+//                     shortest. Default: the story's PACE, or 0.8. What the
 //                     game itself needs, its animations and timers, is never shortened, so the
 //                     game is always filmed at its real speed. Film all chapters at the same pace.
 //   --speed=2         how many times faster than it was played the film shows the game (1 to 4;
@@ -99,16 +100,6 @@ const flags = Object.fromEntries(
 const AT = flags.at ? commitOf(flags.at) : null;
 const REHEARSE = flags.rehearse === 'true' || !!AT;
 const FPS = Number(flags.fps ?? 30);
-/**
- * How long the pauses that are only there for the viewer last, compared with the unhurried
- * pace of the first films (which was 1): the time to read a caption, a moment to look at a
- * result. What the game needs for itself is not touched, so it plays at its real speed.
- */
-const PACE = Number(flags.pace ?? 0.8);
-if (!(PACE >= 0.5 && PACE <= 1.5)) {
-  console.error(`--pace=${flags.pace}: give a number from 0.5 (hurried) to 1.5 (slow); 0.8 is the usual pace`);
-  process.exit(1);
-}
 /** The music under the film: 'tune' (the project's own, from music.mjs), 'none', or an audio file. */
 const MUSIC = !flags.music || flags.music === 'true' ? 'tune' : flags.music === 'none' ? 'none' : resolve(ROOT, flags.music);
 if (MUSIC !== 'tune' && MUSIC !== 'none' && !existsSync(MUSIC)) {
@@ -173,6 +164,21 @@ if (!(SPEED >= 1 && SPEED <= 4)) {
   console.error(`--speed=${flags.speed ?? STORY.SPEED}: give a number from 1 (as it was played) to 4`);
   process.exit(1);
 }
+/**
+ * How long the pauses that are only there for the viewer last, compared with the unhurried
+ * pace of the first films (which was 1): the time to read a caption, a moment to look at a
+ * result. What the game needs for itself is not touched, so it is filmed at its real speed.
+ */
+const PACE = Number(flags.pace ?? STORY.PACE ?? 0.8);
+if (!(PACE >= 0.5 && PACE <= 1.5)) {
+  console.error(`--pace=${flags.pace ?? STORY.PACE}: give a number from 0.5 (hurried) to 1.5 (slow); 0.8 is the usual pace`);
+  process.exit(1);
+}
+/**
+ * The longest the finished film may be, in seconds, when the story sets a limit. The limit is
+ * for the film the story describes: not for one made with --all, --speed or --pace.
+ */
+const MAX_SECONDS = flags.all === 'true' || flags.speed || flags.pace ? null : (STORY.MAX_SECONDS ?? null);
 /** The takes that are cards: nothing moves on them, so they are never made faster. */
 const CARDS = ['00-opening', '99-closing'];
 const speedOf = (name) => (CARDS.includes(name) ? 1 : SPEED);
@@ -1520,6 +1526,14 @@ async function main() {
   log(`subtitles: ${subtitles}`);
   log(`chapters:  ${base}.chapters.txt`);
   if (!WALKTHROUGH) log(`checks:    ${base}.checks.txt`);
+  if (MAX_SECONDS && real > MAX_SECONDS) {
+    const played = names.filter((n) => !CARDS.includes(n)).reduce((sum, n) => sum + infos.get(n).seconds, 0);
+    const cards = total - played / SPEED;
+    console.error(
+      `\nTOO LONG: the film is ${real.toFixed(1)} s, and the story allows ${MAX_SECONDS} s (its MAX_SECONDS).\nThe chapters took ${played.toFixed(0)} s to play and the cards last ${cards.toFixed(0)} s: a speed of ${(played / (MAX_SECONDS - cards)).toFixed(2)} or more would fit.\nRaise the story's SPEED or lower its PACE, and film again.`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {
